@@ -5,7 +5,17 @@ extends Node
 ## godot/assets/sfx/*.wav 파일을 덮어쓰기만 하면 코드 수정 없이 실제 음원으로 교체된다.
 
 const POOL_SIZE := 8
-const BGM_PATHS := ["res://assets/bgm/tavern_theme.ogg", "res://assets/bgm/tavern_theme.wav"]
+const BGM_TRACKS := {
+	"lobby": ["res://assets/bgm/tavern_theme.ogg", "res://assets/bgm/tavern_theme.wav"],
+	"battle": ["res://assets/bgm/battle_theme.ogg", "res://assets/bgm/battle_theme.wav", "res://assets/bgm/tavern_theme.wav"],
+	"battle_slaughter_orc": ["res://assets/bgm/battle_slaughter_orc.ogg", "res://assets/bgm/battle_slaughter_orc.wav", "res://assets/bgm/battle_theme.wav"],
+	"battle_treelord_elf": ["res://assets/bgm/battle_treelord_elf.ogg", "res://assets/bgm/battle_treelord_elf.wav", "res://assets/bgm/battle_theme.wav"],
+	"battle_pilot_dwarf": ["res://assets/bgm/battle_pilot_dwarf.ogg", "res://assets/bgm/battle_pilot_dwarf.wav", "res://assets/bgm/battle_theme.wav"],
+	"hero": ["res://assets/bgm/hero_climax_theme.ogg", "res://assets/bgm/hero_climax_theme.wav", "res://assets/bgm/battle_theme.wav"],
+	"hero_slaughter_orc": ["res://assets/bgm/hero_slaughter_orc.ogg", "res://assets/bgm/hero_slaughter_orc.wav", "res://assets/bgm/hero_climax_theme.wav"],
+	"hero_treelord_elf": ["res://assets/bgm/hero_treelord_elf.ogg", "res://assets/bgm/hero_treelord_elf.wav", "res://assets/bgm/hero_climax_theme.wav"],
+	"hero_pilot_dwarf": ["res://assets/bgm/hero_pilot_dwarf.ogg", "res://assets/bgm/hero_pilot_dwarf.wav", "res://assets/bgm/hero_climax_theme.wav"],
+}
 
 const SFX_PATHS := {
 	"card_draw": "res://assets/sfx/card_draw.wav",
@@ -28,9 +38,13 @@ const SFX_PATHS := {
 var is_muted: bool = false
 var bgm_volume: float = 0.70
 var sfx_volume: float = 0.85
+var initial_bgm: String = "battle"
+var current_bgm_track: String = ""
 var _players: Array[AudioStreamPlayer] = []
 var _bgm_player: AudioStreamPlayer
+var _bgm_tween: Tween
 var _streams := {} # { key: AudioStream }
+var _bgm_cache := {} # { track_key: AudioStream }
 var _pool_index: int = 0
 
 
@@ -58,17 +72,74 @@ func _ready() -> void:
 
 	_ensure_procedural_sfx()
 
-	for bpath in BGM_PATHS:
-		if ResourceLoader.exists(bpath):
-			var bgm := load(bpath)
-			if bgm is AudioStream:
-				_bgm_player.stream = bgm
-				_bgm_player.play()
-				break
-
 	var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
 	ps.ensure_loaded()
 	apply_audio_settings(ps.bgm_volume, ps.sfx_volume, ps.muted)
+	if initial_bgm != "":
+		play_bgm(initial_bgm, 0.0)
+
+
+func _load_bgm_stream(track_key: String) -> AudioStream:
+	if _bgm_cache.has(track_key):
+		return _bgm_cache[track_key]
+	var candidates: Array = BGM_TRACKS.get(track_key, BGM_TRACKS["lobby"])
+	for bpath in candidates:
+		if ResourceLoader.exists(bpath):
+			var bgm := load(bpath)
+			if bgm is AudioStream:
+				_bgm_cache[track_key] = bgm
+				return bgm
+	return null
+
+
+func _target_bgm_db() -> float:
+	return -80.0 if bgm_volume <= 0.001 else (linear_to_db(bgm_volume) - 8.0)
+
+
+func play_race_battle_bgm(race_id: String, fade_sec: float = 0.35) -> void:
+	var key := "battle_%s" % race_id
+	if not BGM_TRACKS.has(key):
+		key = "battle"
+	play_bgm(key, fade_sec)
+
+
+func play_race_hero_bgm(race_id: String, fade_sec: float = 0.35) -> void:
+	var key := "hero_%s" % race_id
+	if not BGM_TRACKS.has(key):
+		key = "hero"
+	play_bgm(key, fade_sec)
+
+
+func play_bgm(track_key: String, fade_sec: float = 0.35) -> void:
+	if _bgm_player == null:
+		return
+	if current_bgm_track == track_key and _bgm_player.playing:
+		return
+	var stream := _load_bgm_stream(track_key)
+	if stream == null:
+		return
+	current_bgm_track = track_key
+	if _bgm_tween != null and _bgm_tween.is_valid():
+		_bgm_tween.kill()
+
+	var target_db := _target_bgm_db()
+	if fade_sec <= 0.01 or not _bgm_player.playing or is_muted:
+		_bgm_player.stop()
+		_bgm_player.stream = stream
+		_bgm_player.volume_db = target_db
+		_bgm_player.play(0.0)
+		_bgm_player.stream_paused = is_muted or bgm_volume <= 0.001
+		return
+
+	_bgm_tween = create_tween()
+	_bgm_tween.tween_property(_bgm_player, "volume_db", -34.0, fade_sec * 0.45)
+	_bgm_tween.tween_callback(func() -> void:
+		_bgm_player.stop()
+		_bgm_player.stream = stream
+		_bgm_player.play(0.0)
+		_bgm_player.stream_paused = is_muted or bgm_volume <= 0.001
+	)
+	_bgm_tween.tween_property(_bgm_player, "volume_db", target_db, fade_sec * 0.55)
 
 
 func apply_audio_settings(p_bgm: float, p_sfx: float, p_muted: bool) -> void:

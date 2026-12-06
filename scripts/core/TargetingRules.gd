@@ -1,0 +1,448 @@
+class_name TargetingRules
+extends RefCounted
+
+## GameEngine에서 분리된 순수 조회(읽기 전용) 타겟팅 / 이동·공격 범위 / 규칙 위반 사유 / 액티브 후보 모듈
+## - 엔진 상태를 변경하지 않으며 GameEngine, AIPlayer, BattleInputController가 공통 참조한다.
+
+
+static func get_valid_play_cells(engine: GameEngine, player: int, card: CardData) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if engine.is_game_over or player != engine.current_player or engine.phase != GameEngine.Phase.PLAY or card == null:
+		return cells
+
+	if card.category == CardData.Category.MAGIC:
+		if card.meta.get("magic_type", "") == "summon":
+			# just sit: 미탑승 아군 기동요새 1장 지정
+			if str(card.meta.get("summon_on", "")) == "unboarded_mobile_fortress":
+				if str(engine.board_switch_this_turn.get(player, "")) == "unboarded":
+					return cells
+				for r in GameEngine.ROWS:
+					for c in GameEngine.COLS:
+						var b := engine.get_building_at(r, c)
+						if b != null and b.owner == player and b.building_type == "mobile_fortress" \
+							and engine.get_unit_at(r, c) == null and not bool(b.meta.get("eviction_mark", false)):
+							cells.append(Vector2i(r, c))
+				return cells
+			# 녹지화: 적 카드가 없는 행의 빈 칸만 지정 가능
+			if str(card.meta.get("space_effect", "")) == "tree_row":
+				for r in GameEngine.ROWS:
+					var has_enemy := false
+					for c in GameEngine.COLS:
+						var o := engine.get_cell_owner(r, c)
+						if o != 0 and o != player:
+							has_enemy = true
+							break
+					if has_enemy:
+						continue
+					for c in GameEngine.COLS:
+						if engine.is_cell_empty(r, c):
+							cells.append(Vector2i(r, c))
+				return cells
+			# 일반 소환 마법: 보드의 아무 빈 칸
+			for r in GameEngine.ROWS:
+				for c in GameEngine.COLS:
+					if engine.is_cell_empty(r, c):
+						cells.append(Vector2i(r, c))
+			return cells
+
+		var kind: String = str(card.meta.get("spell_kind", "damage"))
+		if kind in ["slaughter_grant", "tree_sacrifice"] and get_valid_second_targets(engine, player, card).is_empty():
+			return cells
+		for r in GameEngine.ROWS:
+			for c in GameEngine.COLS:
+				if kind == "damage":
+					var t := engine.get_card_at(r, c)
+					if t != null and t.owner != player:
+						cells.append(Vector2i(r, c))
+				elif kind == "heal":
+					var t := engine.get_card_at(r, c)
+					if t != null and t.owner == player and t.hp < t.max_hp:
+						cells.append(Vector2i(r, c))
+				elif kind in ["destroy_damaged_unit", "slaughter_grant"]:
+					var u := engine.get_unit_at(r, c)
+					if u != null and u.owner != player and u.hp < u.max_hp:
+						cells.append(Vector2i(r, c))
+				elif kind == "rapid_growth":
+					var b := engine.get_building_at(r, c)
+					if b != null and b.owner == player and b.is_tree() and int(b.meta.get("tree_stage", 1)) < 3:
+						cells.append(Vector2i(r, c))
+				elif kind == "tree_sacrifice":
+					var b := engine.get_building_at(r, c)
+					if b != null and b.owner == player and b.is_tree() and engine.get_unit_at(r, c) == null:
+						cells.append(Vector2i(r, c))
+				elif kind == "destroy_building":
+					var b := engine.get_building_at(r, c)
+					if b != null and b.owner != player:
+						cells.append(Vector2i(r, c))
+				elif kind == "eviction_order":
+					# 대상 지정 없이 보드 아무 칸에 드롭하여 발동
+					cells.append(Vector2i(r, c))
+		return cells
+
+	# 일반 배치 (유닛 / 건물): 자기 1행(P1 = 3행, P2 = 0행) 빈 칸 또는 아군 수용 가능 건물 칸
+	var home_row := GameEngine.ROWS - 1 if player == 1 else 0
+	for c in GameEngine.COLS:
+		if card.category == CardData.Category.UNIT:
+			if engine.get_unit_at(home_row, c) != null:
+				continue
+			var b := engine.get_building_at(home_row, c)
+			if b == null or engine.can_coexist(b, card):
+				cells.append(Vector2i(home_row, c))
+		else:
+			if engine.get_building_at(home_row, c) != null:
+				continue
+			var u := engine.get_unit_at(home_row, c)
+			if u == null or engine.can_coexist(card, u):
+				cells.append(Vector2i(home_row, c))
+	return cells
+
+
+static func get_valid_second_targets(engine: GameEngine, player: int, card: CardData) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if card == null:
+		return cells
+	var kind: String = str(card.meta.get("spell_kind", ""))
+	if kind in ["slaughter_grant", "tree_sacrifice"]:
+		for r in GameEngine.ROWS:
+			for c in GameEngine.COLS:
+				var u := engine.get_unit_at(r, c)
+				if u != null and u.owner == player:
+					cells.append(Vector2i(r, c))
+	return cells
+
+
+static func get_valid_moves(engine: GameEngine, card_id: int) -> Array[Vector2i]:
+	var moves: Array[Vector2i] = []
+	if engine.is_game_over or engine.phase != GameEngine.Phase.PLAY:
+		return moves
+
+	var found := engine.find_card_on_board(card_id)
+	if found.is_empty():
+		return moves
+	var card: CardData = found["card"]
+	if card.owner != engine.current_player or card.move_chances <= 0:
+		return moves
+
+	var r: int = found["r"]
+	var c: int = found["c"]
+	# 수용(공존) 중인 유닛은 개별 이동 불가
+	if card.category == CardData.Category.UNIT and engine.get_building_at(r, c) != null:
+		return moves
+
+	var dirs: Array[Vector2i] = []
+	if card.category == CardData.Category.UNIT:
+		dirs = GameEngine.DIR_8 if card.behavior == "spirit" else GameEngine.DIR_4
+	elif card.category == CardData.Category.BUILDING and card.building_type == "tent":
+		dirs = GameEngine.DIR_8
+	elif engine.is_boarded_fortress(card, r, c):
+		# 돌진 전차(advance_only): 앞 방향 1칸만 이동
+		if engine._has_boarding_effect(card, r, c, "advance_only"):
+			dirs.append(Vector2i(-1, 0) if card.owner == 1 else Vector2i(1, 0))
+		else:
+			dirs = GameEngine.DIR_4
+	else:
+		return moves
+
+	for d in dirs:
+		var nr: int = r + d.x
+		var nc: int = c + d.y
+		if not engine.in_bounds(nr, nc):
+			continue
+		if card.category == CardData.Category.UNIT:
+			if engine.get_unit_at(nr, nc) != null:
+				continue
+			var b := engine.get_building_at(nr, nc)
+			if b == null or engine.can_coexist(b, card):
+				moves.append(Vector2i(nr, nc))
+		else:
+			if engine.is_cell_empty(nr, nc):
+				moves.append(Vector2i(nr, nc))
+	return moves
+
+
+static func _resolve_attack_profile(engine: GameEngine, card: CardData, r: int, c: int) -> Dictionary:
+	var dirs: Array[Vector2i] = []
+	var siege_only := false
+	if card.category == CardData.Category.UNIT:
+		if bool(card.meta.get("no_attack", false)):
+			return {"dirs": dirs, "siege_only": false}
+		match card.behavior:
+			"warrior":
+				dirs = GameEngine.DIR_4
+			"rider":
+				if not card.moved_this_turn:
+					return {"dirs": dirs, "siege_only": false}
+				dirs = GameEngine.DIR_4
+			"archer", "mage":
+				dirs = GameEngine.DIR_8
+			_:
+				return {"dirs": dirs, "siege_only": false}
+	elif card.category == CardData.Category.BUILDING and card.building_type == "fortress":
+		dirs = GameEngine.DIR_8
+	elif card.category == CardData.Category.BUILDING and card.building_type == "mobile_fortress":
+		if engine.is_boarded_fortress(card, r, c):
+			if not card.moved_this_turn:
+				return {"dirs": dirs, "siege_only": false}
+			dirs = GameEngine.DIR_4
+			siege_only = engine._has_boarding_effect(card, r, c, "siege")
+		else:
+			dirs = GameEngine.DIR_8
+	return {"dirs": dirs, "siege_only": siege_only}
+
+
+static func get_attack_range_cells(engine: GameEngine, card_id: int) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if engine.is_game_over or engine.phase != GameEngine.Phase.PLAY:
+		return cells
+	var found := engine.find_card_on_board(card_id)
+	if found.is_empty():
+		return cells
+	var card: CardData = found["card"]
+	if card.owner != engine.current_player or card.attack_chances <= 0 or card.atk <= 0:
+		return cells
+
+	var r: int = found["r"]
+	var c: int = found["c"]
+	var prof := _resolve_attack_profile(engine, card, r, c)
+	var dirs: Array[Vector2i] = prof["dirs"]
+	var siege_only: bool = prof["siege_only"]
+
+	for d in dirs:
+		var nr: int = r + d.x
+		var nc: int = c + d.y
+		if not engine.in_bounds(nr, nc):
+			continue
+		var occ := engine.get_card_at(nr, nc)
+		if occ != null and occ.owner == card.owner:
+			continue
+		if occ != null and occ.owner != card.owner and siege_only and occ.category != CardData.Category.BUILDING:
+			continue
+		cells.append(Vector2i(nr, nc))
+	return cells
+
+
+static func get_valid_attacks(engine: GameEngine, card_id: int) -> Array[Vector2i]:
+	var targets: Array[Vector2i] = []
+	if engine.is_game_over or engine.phase != GameEngine.Phase.PLAY:
+		return targets
+	var found := engine.find_card_on_board(card_id)
+	if found.is_empty():
+		return targets
+	var card: CardData = found["card"]
+	if card.owner != engine.current_player or card.attack_chances <= 0 or card.atk <= 0:
+		return targets
+
+	var r: int = found["r"]
+	var c: int = found["c"]
+	var prof := _resolve_attack_profile(engine, card, r, c)
+	var dirs: Array[Vector2i] = prof["dirs"]
+	var siege_only: bool = prof["siege_only"]
+
+	for d in dirs:
+		var nr: int = r + d.x
+		var nc: int = c + d.y
+		if not engine.in_bounds(nr, nc):
+			continue
+		var enemy := engine.get_card_at(nr, nc)
+		if enemy != null and enemy.owner != card.owner:
+			if siege_only and enemy.category != CardData.Category.BUILDING:
+				continue
+			targets.append(Vector2i(nr, nc))
+	return targets
+
+
+static func explain_cannot_play_card(engine: GameEngine, player: int, card: CardData, target_r: int, target_c: int) -> String:
+	if engine.is_game_over:
+		return "주의!: 이미 종료된 게임입니다."
+	if player != engine.current_player:
+		return "주의!: 상대 턴에는 카드를 사용할 수 없습니다."
+	if engine.phase == GameEngine.Phase.DRAW:
+		return "주의!: 드로우 단계입니다. 먼저 우측 더미에서 카드를 1장 뽑으세요."
+	if card == null:
+		return "주의!: 선택된 카드가 없습니다."
+
+	if card.category == CardData.Category.MAGIC:
+		if card.meta.get("magic_type", "") == "summon":
+			if str(card.meta.get("summon_on", "")) == "unboarded_mobile_fortress":
+				if str(engine.board_switch_this_turn.get(player, "")) == "unboarded":
+					return "주의!: 같은 턴에 하차와 탑승을 동시에 할 수 없습니다."
+				return "주의!: 미탑승 상태인 아군 기동요새 칸에만 사용할 수 있습니다."
+			if str(card.meta.get("space_effect", "")) == "tree_row":
+				return "주의!: 적 카드가 없는 행의 빈 칸에만 녹지화를 사용할 수 있습니다."
+			return "주의!: 빈 칸에만 소환 마법을 사용할 수 있습니다."
+
+		var kind: String = str(card.meta.get("spell_kind", "damage"))
+		match kind:
+			"heal":
+				var t := engine.get_card_at(target_r, target_c)
+				if t != null and t.owner == player and t.hp >= t.max_hp:
+					return "주의!: 이미 최대 체력인 아군은 회복할 수 없습니다. (초과 회복 금지)"
+				return "주의!: 체력이 깎인 아군 카드만 회복 대상으로 지정할 수 있습니다."
+			"damage":
+				return "주의!: 적 카드가 있는 칸만 대상으로 지정할 수 있습니다."
+			"destroy_damaged_unit":
+				return "주의!: 체력이 깎인(부상 상태) 적 유닛만 파괴할 수 있습니다."
+			"slaughter_grant":
+				if get_valid_second_targets(engine, player, card).is_empty():
+					return "주의!: 공격력을 부여받을 아군 유닛이 필드에 없어 발동할 수 없습니다."
+				return "주의!: 체력이 깎인(부상 상태) 적 유닛만 대상으로 지정할 수 있습니다."
+			"rapid_growth":
+				return "주의!: 아직 성장 중인 아군 나무(씨앗·묘목)만 지정할 수 있습니다."
+			"tree_sacrifice":
+				if get_valid_second_targets(engine, player, card).is_empty():
+					return "주의!: 스탯을 부여받을 아군 유닛이 필드에 없어 발동할 수 없습니다."
+				return "주의!: 유닛을 수용 중이지 않은 아군 나무만 희생할 수 있습니다."
+			"destroy_building":
+				return "주의!: 적 건물만 강제 철거 대상으로 지정할 수 있습니다."
+		return "주의!: 해당 칸에는 이 마법을 사용할 수 없습니다."
+
+	var home_row := GameEngine.ROWS - 1 if player == 1 else 0
+	if target_r != home_row:
+		return "주의!: 유닛과 건물은 자기 1행(맨 아래 줄)에만 배치할 수 있습니다."
+	if engine.get_cell_owner(target_r, target_c) != 0 and engine.get_cell_owner(target_r, target_c) != player:
+		return "주의!: 적 카드가 있는 칸에는 배치할 수 없습니다."
+	return "주의!: 이미 카드가 있어 배치(또는 공존)할 수 없는 칸입니다."
+
+
+static func explain_cannot_board_action(engine: GameEngine, card_id: int, target_r: int, target_c: int) -> String:
+	if engine.is_game_over:
+		return "주의!: 이미 종료된 게임입니다."
+	if engine.phase == GameEngine.Phase.DRAW:
+		return "주의!: 드로우 단계입니다. 먼저 우측 더미에서 카드를 1장 뽑으세요."
+	var found := engine.find_card_on_board(card_id)
+	if found.is_empty():
+		return "주의!: 보드에 없는 카드입니다."
+	var card: CardData = found["card"]
+	var r: int = found["r"]
+	var c: int = found["c"]
+
+	if card.owner != engine.current_player:
+		return "주의!: 상대 카드는 조종할 수 없습니다."
+	if card.hero_summon_lock_turn == engine.turn_number:
+		return "주의!: 프로모션으로 특수 소환된 영웅은 소환된 턴에 행동할 수 없습니다."
+
+	var target := engine.get_card_at(target_r, target_c)
+	if target != null and target.owner != card.owner:
+		if bool(card.meta.get("no_attack", false)):
+			return "주의!: %s은(는) 일반 공격을 할 수 없습니다." % card.name
+		if card.atk <= 0 or card.behavior == "spirit" or (card.category == CardData.Category.BUILDING and card.building_type in ["statue", "tent"]):
+			return "주의!: %s은(는) 공격할 수 없는 카드입니다." % card.name
+		if card.attack_chances <= 0:
+			if card.behavior == "archer":
+				return "주의!: 궁수는 한 턴에 이동과 공격 중 하나만 사용할 수 있습니다."
+			return "주의!: 이번 턴 공격 기회를 이미 모두 사용했습니다."
+		if (card.behavior == "rider" or engine.is_boarded_fortress(card, r, c)) and not card.moved_this_turn:
+			return "주의!: 기병 규칙 카드는 이번 턴에 먼저 1칸 이동해야 공격할 수 있습니다."
+		if engine._has_boarding_effect(card, r, c, "siege") and target.category != CardData.Category.BUILDING:
+			return "주의!: 공성 효과로 인해 건물만 공격 대상으로 지정할 수 있습니다."
+		return "주의!: 공격 사거리 밖의 대상입니다."
+
+	if target != null and target.owner == card.owner:
+		if target_r == r and target_c == c:
+			return ""
+		return "주의!: 아군이 있는 칸은 공격하거나 겹쳐 이동할 수 없습니다."
+
+	if card.category == CardData.Category.UNIT and engine.get_building_at(r, c) != null:
+		return "주의!: 건물에 수용/탑승 중인 유닛은 개별 이동할 수 없습니다. 먼저 '하차/수용 해제'를 사용하세요."
+	if card.category == CardData.Category.BUILDING and card.building_type in ["statue", "fortress"]:
+		return "주의!: 석상과 요새 건물은 이동할 수 없습니다."
+	if card.category == CardData.Category.BUILDING and card.building_type == "mobile_fortress" and not engine.is_boarded_fortress(card, r, c):
+		return "주의!: 미탑승 기동요새는 이동할 수 없습니다. 유닛이 탑승해야 이동합니다."
+	if card.move_chances <= 0:
+		if card.behavior == "archer":
+			return "주의!: 궁수는 한 턴에 이동과 공격 중 하나만 사용할 수 있습니다."
+		return "주의!: 이번 턴 이동 기회를 이미 모두 사용했습니다."
+	if engine._has_boarding_effect(card, r, c, "advance_only"):
+		return "주의!: 돌진 전차는 탑승 시 앞 방향 1칸으로만 전진할 수 있습니다."
+	return "주의!: 이동 가능 사거리 밖의 칸입니다."
+
+
+static func get_active_specs(engine: GameEngine, card_id: int) -> Array[Dictionary]:
+	var specs: Array[Dictionary] = []
+	if engine.is_game_over or engine.phase != GameEngine.Phase.PLAY:
+		return specs
+	var found := engine.find_card_on_board(card_id)
+	if found.is_empty():
+		return specs
+	var card: CardData = found["card"]
+	if card.owner != engine.current_player or card.hero_summon_lock_turn == engine.turn_number:
+		return specs
+
+	var has_full_action := card.move_chances >= 1 and card.attack_chances >= 1
+	var r0: int = int(found["r"])
+	var c0: int = int(found["c"])
+
+	for mod in engine._race_modules():
+		mod.collect_active_specs(engine, card, r0, c0, has_full_action, specs)
+
+	var co_mode := engine.get_coexist_mode(r0, c0)
+	if co_mode != "":
+		var can_release := (co_mode == "housing") or (str(engine.board_switch_this_turn.get(card.owner, "")) != "boarded")
+		if can_release and not get_active_targets(engine, card_id, "unboard", 1).is_empty():
+			specs.append({"id": "unboard", "label": "하차" if co_mode == "boarding" else "수용 해제", "steps": 1})
+
+	var promo_row := 0 if card.owner == 1 else (GameEngine.ROWS - 1)
+	if card.category == CardData.Category.UNIT and not card.is_hero() \
+		and not bool(engine.hero_promoted.get(card.owner, false)) and r0 == promo_row \
+		and engine.get_building_at(r0, c0) == null:
+		if CardData.create_hero(card.race, 0, card.owner) != null:
+			specs.append({"id": "promote", "label": "영웅 프로모션", "steps": 0})
+
+	return specs
+
+
+static func get_active_targets(engine: GameEngine, card_id: int, active_id: String, step: int = 1) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	var found := engine.find_card_on_board(card_id)
+	if found.is_empty():
+		return cells
+	var card: CardData = found["card"]
+	var r: int = found["r"]
+	var c: int = found["c"]
+
+	if active_id == "unboard":
+		var crew := engine.get_unit_at(r, c)
+		if crew != null:
+			for d in GameEngine.DIR_4:
+				var nr: int = r + d.x
+				var nc: int = c + d.y
+				if not engine.in_bounds(nr, nc) or engine.get_unit_at(nr, nc) != null:
+					continue
+				var nb := engine.get_building_at(nr, nc)
+				if nb == null or engine.can_coexist(nb, crew):
+					cells.append(Vector2i(nr, nc))
+		return cells
+
+	for mod in engine._race_modules():
+		var res: Dictionary = mod.get_active_targets(engine, card, r, c, active_id, step)
+		if bool(res.get("handled", false)):
+			var raw_cells: Array = res.get("cells", [])
+			for pt in raw_cells:
+				cells.append(pt)
+			return cells
+
+	return cells
+
+
+static func preview_attack_outcome(engine: GameEngine, attacker: CardData, target_r: int, target_c: int) -> Dictionary:
+	var defender := engine.get_card_at(target_r, target_c)
+	if attacker == null or defender == null:
+		return {}
+	var is_effect_dmg := attacker.category == CardData.Category.UNIT and attacker.behavior == "mage"
+	var total_dmg := attacker.atk + attacker.pending_attack_boost
+	if defender.category == CardData.Category.BUILDING:
+		total_dmg += int(attacker.meta.get("demolition", 0))
+	var def_after := defender.defense if is_effect_dmg else maxi(0, defender.defense - total_dmg)
+	var hp_dmg := total_dmg if is_effect_dmg else maxi(0, total_dmg - defender.defense)
+	var hp_after := maxi(0, defender.hp - hp_dmg)
+	return {
+		"defender": defender,
+		"is_effect_dmg": is_effect_dmg,
+		"total_dmg": total_dmg,
+		"def_before": defender.defense,
+		"def_after": def_after,
+		"hp_before": defender.hp,
+		"hp_after": hp_after,
+		"hp_dmg": hp_dmg,
+		"lethal": hp_after <= 0,
+	}

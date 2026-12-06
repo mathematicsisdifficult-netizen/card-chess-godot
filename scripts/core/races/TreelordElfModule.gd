@@ -219,12 +219,12 @@ func execute_active(
 					var b := engine.get_building_at(tr, tc)
 					if b != null and b.owner == card.owner and b.is_tree() and int(b.meta.get("tree_stage", 1)) >= 3 and engine.get_unit_at(tr, tc) == null:
 						var ent := CardData.create_ent(engine._alloc_id(), card.owner, b)
-						engine._grant_basic_actions(ent)
-						engine.clear_slot(tr, tc, b)
-						engine.graveyard[card.owner].append(b)
-						events.append(GameEvent.make(GameEvent.Type.DESTROY, {"card": b, "r": tr, "c": tc}))
-						engine.set_card_at(tr, tc, ent)
-						events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": card.owner, "card": ent, "r": tr, "c": tc, "emerald_wave": true}))
+						var summoner_owner: int = card.owner
+						var ent_fn := func(eng: GameEngine, er: int, ec: int) -> Array[GameEvent]:
+							eng._grant_basic_actions(ent)
+							eng.set_card_at(er, ec, ent)
+							return [GameEvent.make(GameEvent.Type.SUMMON, {"player": summoner_owner, "card": ent, "r": er, "c": ec, "emerald_wave": true})]
+						events.append_array(engine.execute_tribute_summon(b, tr, tc, summoner_owner, ent_fn, [], "", "ent_summon"))
 			return {"handled": true, "events": events}
 
 	return {"handled": false}
@@ -258,7 +258,7 @@ func execute_spell(
 				var g_atk := tree.innate_atk
 				var g_hp := tree.innate_hp
 				var g_def := tree.innate_defense
-				events.append_array(engine._destroy_card_directly(tree, target_r, target_c, player, false))
+				events.append_array(engine.execute_tribute(tree, target_r, target_c, player))
 				ally.atk += g_atk
 				ally.max_hp += g_hp
 				ally.hp += g_hp
@@ -275,3 +275,44 @@ func execute_spell(
 			return {"handled": true, "events": events}
 
 	return {"handled": false}
+
+
+func collect_tribute_summon_candidates(
+	_engine: GameEngine,
+	target: CardData,
+	_r: int,
+	_c: int,
+	context: Dictionary,
+	candidates: Array[Dictionary]
+) -> void:
+	var attacker: CardData = context.get("attacker", null)
+
+	# 1) 처치 시 귀환(return_on_kill): 처치한 대상을 제물로 씨앗 나무를 제물 소환
+	if attacker != null and bool(attacker.meta.get("return_on_kill", false)):
+		var atk_owner: int = attacker.owner
+		candidates.append({
+			"id": "return_on_kill",
+			"owner": atk_owner,
+			"priority": GameEngine.TRIBUTE_PRIORITY_CARD_PASSIVE,
+			"destroy_fx": "",
+			"require_empty_cell": true,
+			"execute": func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
+				var tree := CardData.create_plain_tree(eng._alloc_id(), atk_owner, 1)
+				eng.set_card_at(tr, tc, tree)
+				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": atk_owner, "card": tree, "r": tr, "c": tc})],
+		})
+
+	# 2) 귀환(return): 파괴된 자신을 제물로 씨앗 나무를 제물 소환
+	if bool(target.meta.get("return", false)):
+		var t_owner: int = target.owner
+		candidates.append({
+			"id": "return_target",
+			"owner": t_owner,
+			"priority": GameEngine.TRIBUTE_PRIORITY_CARD_PASSIVE,
+			"destroy_fx": "",
+			"require_empty_cell": true,
+			"execute": func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
+				var tree := CardData.create_plain_tree(eng._alloc_id(), t_owner, 1)
+				eng.set_card_at(tr, tc, tree)
+				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": t_owner, "card": tree, "r": tr, "c": tc})],
+		})

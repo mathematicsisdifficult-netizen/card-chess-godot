@@ -23,6 +23,7 @@ var _footer_info: Label
 var _settings_modal: ColorRect
 var _stats_modal: ColorRect
 var _tutorial_modal: ColorRect
+var _sound_mgr: SoundManager
 
 
 func _ready() -> void:
@@ -30,6 +31,9 @@ func _ready() -> void:
 	var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
 	ps.ensure_loaded()
 	ps.apply_display_settings()
+	_sound_mgr = SoundManager.new()
+	_sound_mgr.initial_bgm = "lobby"
+	add_child(_sound_mgr)
 	_build_ui()
 	_refresh_selection_ui()
 
@@ -288,6 +292,11 @@ func _build_ui() -> void:
 	var sm_script := load("res://scripts/ui/SettingsModal.gd") as GDScript
 	_settings_modal = sm_script.new()
 	_settings_modal.profile_reset.connect(_refresh_selection_ui)
+	_settings_modal.settings_changed.connect(func() -> void:
+		if _sound_mgr != null:
+			var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
+			_sound_mgr.apply_audio_settings(ps.bgm_volume, ps.sfx_volume, ps.muted)
+	)
 	add_child(_settings_modal)
 
 	var st_script := load("res://scripts/ui/StatsModal.gd") as GDScript

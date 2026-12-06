@@ -26,9 +26,11 @@ var _vs_p2_label: Label
 var _hero_cutin_overlay: ColorRect
 var _hero_cutin_card: CardView
 var _hero_cutin_title: Label
+var _hero_cutin_subtitle: Label
+var _hero_cutin_effect: Label
+var _hero_cutin_aura: PanelContainer
+var _hero_cutin_flash: ColorRect
 var _grave_modal: ColorRect
-var _grave_p1_list: Label
-var _grave_p2_list: Label
 var _result_modal: ColorRect
 var _result_title: Label
 var _result_stats: Label
@@ -62,6 +64,8 @@ func setup(host: Control) -> void:
 
 func is_blocking_input() -> bool:
 	if _warn_modal != null and _warn_modal.visible:
+		return true
+	if _grave_modal != null and _grave_modal.visible:
 		return true
 	if _hotseat_overlay != null and _hotseat_overlay.visible:
 		return true
@@ -127,37 +131,65 @@ func show_vs_intro(p1_label: String, p2_label: String, dur_scale: float = 1.0) -
 
 
 func show_hero_cutin(hero_card: CardData, dur_scale: float = 1.0) -> void:
-	_hero_cutin_title.text = "영웅 강림 — %s!" % hero_card.name
+	var accent := Color(1.0, 0.84, 0.36)
+	var sub_txt := "전설 영웅 프로모션!"
+	match hero_card.race:
+		"slaughter_orc":
+			accent = Color(0.98, 0.28, 0.20)
+			sub_txt = "도살자 오크 전설 영웅 강림!"
+		"treelord_elf":
+			accent = Color(0.28, 0.96, 0.58)
+			sub_txt = "트리로드 엘프 고대 숲의 군주 강림!"
+		"pilot_dwarf":
+			accent = Color(1.0, 0.76, 0.24)
+			sub_txt = "조종사 드워프 기갑 영웅 출격!"
+
+	_hero_cutin_subtitle.text = sub_txt
+	_hero_cutin_subtitle.add_theme_color_override("font_color", accent.lightened(0.22))
+	_hero_cutin_title.text = "★ %s ★" % hero_card.name
+	_hero_cutin_title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.78))
+	_hero_cutin_effect.text = "%s   (ATK %d / HP %d / DEF %d)" % [
+		hero_card.effect_text, hero_card.atk, hero_card.hp, hero_card.defense
+	]
+
+	var aura_sb := _hero_cutin_aura.get_theme_stylebox("panel") as StyleBoxFlat
+	if aura_sb != null:
+		aura_sb.border_color = accent
+		aura_sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.72)
+
 	_hero_cutin_card.setup(hero_card, false, true)
 	_hero_cutin_overlay.visible = true
 	_hero_cutin_overlay.modulate.a = 0.0
-	var tw := _host.create_tween()
-	tw.tween_property(_hero_cutin_overlay, "modulate:a", 1.0, 0.18 / dur_scale)
+	_hero_cutin_aura.pivot_offset = _hero_cutin_aura.size * 0.5
+	_hero_cutin_aura.scale = Vector2(1.75, 1.75)
+	_hero_cutin_flash.color = Color(accent.r, accent.g, accent.b, 0.55)
+	_hero_cutin_flash.visible = true
+
+	var tw := _host.create_tween().set_parallel(true)
+	tw.tween_property(_hero_cutin_overlay, "modulate:a", 1.0, 0.16 / dur_scale)
+	tw.tween_property(_hero_cutin_aura, "scale", Vector2.ONE, 0.28 / dur_scale).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_hero_cutin_flash, "color:a", 0.0, 0.34 / dur_scale)
 	await tw.finished
-	await _host.get_tree().create_timer(1.05 / dur_scale).timeout
-	var tw_out := _host.create_tween()
-	tw_out.tween_property(_hero_cutin_overlay, "modulate:a", 0.0, 0.22 / dur_scale)
+	_hero_cutin_flash.visible = false
+
+	# 착지 임팩트 미세 흔들림
+	var orig_pos := _hero_cutin_aura.position
+	var shake := _host.create_tween()
+	for dx in [-10.0, 9.0, -6.0, 4.0, 0.0]:
+		shake.tween_property(_hero_cutin_aura, "position", orig_pos + Vector2(dx, 0.0), 0.032 / dur_scale)
+	await shake.finished
+
+	await _host.get_tree().create_timer(1.15 / dur_scale).timeout
+	var tw_out := _host.create_tween().set_parallel(true)
+	tw_out.tween_property(_hero_cutin_overlay, "modulate:a", 0.0, 0.24 / dur_scale)
+	tw_out.tween_property(_hero_cutin_aura, "scale", Vector2(1.12, 1.12), 0.24 / dur_scale)
 	await tw_out.finished
 	_hero_cutin_overlay.visible = false
 
 
 func open_graveyard_modal(engine: GameEngine, active_player: int = 1) -> void:
-	var p1_hdr := "[P1 묘지 (%d장)]" % engine.graveyard[1].size()
-	var p2_hdr := "[P2 묘지 (%d장)]" % engine.graveyard[2].size()
-	if active_player == 1:
-		p1_hdr = "[내 묘지 — P1 (%d장)]" % engine.graveyard[1].size()
-	else:
-		p2_hdr = "[내 묘지 — P2 (%d장)]" % engine.graveyard[2].size()
-
-	var p1_lines: Array[String] = [p1_hdr]
-	for c in engine.graveyard[1]:
-		p1_lines.append("• %s (%s %d/%d/%d)" % [c.name, c.get_category_label(), c.innate_atk, c.innate_hp, c.innate_defense])
-	var p2_lines: Array[String] = [p2_hdr]
-	for c in engine.graveyard[2]:
-		p2_lines.append("• %s (%s %d/%d/%d)" % [c.name, c.get_category_label(), c.innate_atk, c.innate_hp, c.innate_defense])
-	_grave_p1_list.text = "\n".join(p1_lines)
-	_grave_p2_list.text = "\n".join(p2_lines)
-	_grave_modal.visible = true
+	if _grave_modal != null:
+		_grave_modal.open_for(engine, active_player)
 
 
 func show_result_modal(w: int, reason: String, engine: GameEngine, is_local_2p: bool = false) -> void:
@@ -264,14 +296,20 @@ func _build_stage7_overlays() -> void:
 	_vs_p2_label.add_theme_color_override("font_color", Color(1.0, 0.54, 0.46))
 	vs_row.add_child(_vs_p2_label)
 
-	# 2) 영웅 프로모션 풀스크린 컷인
+	# 2) 영웅 프로모션 풀스크린 컷인 (종족별 테마 글로우 + 슬램 줌 연출)
 	_hero_cutin_overlay = ColorRect.new()
 	_hero_cutin_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hero_cutin_overlay.color = Color(0.05, 0.03, 0.02, 0.80)
+	_hero_cutin_overlay.color = Color(0.04, 0.03, 0.02, 0.86)
 	_hero_cutin_overlay.z_index = 490
 	_hero_cutin_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hero_cutin_overlay.visible = false
 	_host.add_child(_hero_cutin_overlay)
+
+	_hero_cutin_flash = ColorRect.new()
+	_hero_cutin_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hero_cutin_flash.color = Color(1.0, 0.85, 0.35, 0.0)
+	_hero_cutin_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hero_cutin_overlay.add_child(_hero_cutin_flash)
 
 	var hc_center := CenterContainer.new()
 	hc_center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -279,87 +317,61 @@ func _build_stage7_overlays() -> void:
 
 	var hc_vbox := VBoxContainer.new()
 	hc_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hc_vbox.add_theme_constant_override("separation", 16)
+	hc_vbox.add_theme_constant_override("separation", 12)
 	hc_center.add_child(hc_vbox)
+
+	_hero_cutin_subtitle = Label.new()
+	_hero_cutin_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hero_cutin_subtitle.add_theme_font_size_override("font_size", 16)
+	_hero_cutin_subtitle.add_theme_color_override("font_color", Color(1.0, 0.86, 0.48))
+	hc_vbox.add_child(_hero_cutin_subtitle)
 
 	_hero_cutin_title = Label.new()
 	_hero_cutin_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hero_cutin_title.add_theme_font_size_override("font_size", 34)
-	_hero_cutin_title.add_theme_color_override("font_color", Color(1.0, 0.88, 0.42))
+	_hero_cutin_title.add_theme_font_size_override("font_size", 38)
+	_hero_cutin_title.add_theme_color_override("font_color", Color(1.0, 0.94, 0.72))
+	_hero_cutin_title.add_theme_color_override("font_outline_color", Color(0.10, 0.05, 0.02))
+	_hero_cutin_title.add_theme_constant_override("outline_size", 6)
 	hc_vbox.add_child(_hero_cutin_title)
 
+	_hero_cutin_aura = PanelContainer.new()
+	_hero_cutin_aura.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var aura_sb := StyleBoxFlat.new()
+	aura_sb.bg_color = Color(0.10, 0.07, 0.05, 0.90)
+	aura_sb.border_color = Color(1.0, 0.84, 0.36)
+	aura_sb.set_border_width_all(4)
+	aura_sb.set_corner_radius_all(16)
+	aura_sb.set_content_margin_all(18)
+	aura_sb.shadow_color = Color(1.0, 0.82, 0.30, 0.72)
+	aura_sb.shadow_size = 24
+	_hero_cutin_aura.add_theme_stylebox_override("panel", aura_sb)
+	hc_vbox.add_child(_hero_cutin_aura)
+
 	var hc_card_wrap := CenterContainer.new()
-	hc_card_wrap.custom_minimum_size = Vector2(200, 270)
-	hc_vbox.add_child(hc_card_wrap)
+	hc_card_wrap.custom_minimum_size = Vector2(210, 286)
+	_hero_cutin_aura.add_child(hc_card_wrap)
 
 	_hero_cutin_card = CardView.new()
-	_hero_cutin_card.scale = Vector2(1.3, 1.3)
+	_hero_cutin_card.scale = Vector2(1.32, 1.32)
 	hc_card_wrap.add_child(_hero_cutin_card)
 
-	# 3) 묘지 열람 모달
-	_grave_modal = ColorRect.new()
-	_grave_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_grave_modal.color = Color(0.03, 0.02, 0.02, 0.72)
-	_grave_modal.z_index = 510
-	_grave_modal.visible = false
+	_hero_cutin_effect = Label.new()
+	_hero_cutin_effect.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hero_cutin_effect.add_theme_font_size_override("font_size", 15)
+	_hero_cutin_effect.add_theme_color_override("font_color", Color(0.95, 0.92, 0.84))
+	hc_vbox.add_child(_hero_cutin_effect)
+
+	# 3) 시각적 묘지 열람 모달 (GraveyardModal)
+	var gm_script := load("res://scripts/ui/GraveyardModal.gd") as GDScript
+	_grave_modal = gm_script.new()
 	_host.add_child(_grave_modal)
 
-	var g_center := CenterContainer.new()
-	g_center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_grave_modal.add_child(g_center)
-
-	var g_box := PanelContainer.new()
-	g_box.custom_minimum_size = Vector2(560, 380)
 	var g_sb := StyleBoxFlat.new()
 	g_sb.bg_color = Color(0.14, 0.11, 0.09)
 	g_sb.border_color = Color(0.82, 0.66, 0.34)
 	g_sb.set_border_width_all(3)
 	g_sb.set_corner_radius_all(14)
 	g_sb.set_content_margin_all(18)
-	g_box.add_theme_stylebox_override("panel", g_sb)
-	g_center.add_child(g_box)
-
-	var g_vbox := VBoxContainer.new()
-	g_vbox.add_theme_constant_override("separation", 10)
-	g_box.add_child(g_vbox)
-
-	var g_title := Label.new()
-	g_title.text = "묘지 열람 (재건설 대상 건물 확인 가능)"
-	g_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	g_title.add_theme_font_size_override("font_size", 18)
-	g_title.add_theme_color_override("font_color", Color(0.98, 0.86, 0.52))
-	g_vbox.add_child(g_title)
-
-	var g_cols := HBoxContainer.new()
-	g_cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	g_cols.add_theme_constant_override("separation", 16)
-	g_vbox.add_child(g_cols)
-
-	var s1 := ScrollContainer.new()
-	s1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	s1.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	g_cols.add_child(s1)
-	_grave_p1_list = Label.new()
-	_grave_p1_list.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_grave_p1_list.add_theme_font_size_override("font_size", 12)
-	_grave_p1_list.add_theme_color_override("font_color", Color(0.76, 0.90, 1.0))
-	s1.add_child(_grave_p1_list)
-
-	var s2 := ScrollContainer.new()
-	s2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	s2.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	g_cols.add_child(s2)
-	_grave_p2_list = Label.new()
-	_grave_p2_list.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_grave_p2_list.add_theme_font_size_override("font_size", 12)
-	_grave_p2_list.add_theme_color_override("font_color", Color(1.0, 0.78, 0.74))
-	s2.add_child(_grave_p2_list)
-
-	var g_close := Button.new()
-	g_close.text = "닫기"
-	g_close.custom_minimum_size = Vector2(0, 38)
-	g_close.pressed.connect(func() -> void: _grave_modal.visible = false)
-	g_vbox.add_child(g_close)
 
 	# 4) 승리 / 패배 / 무승부 결과 화면 모달
 	_result_modal = ColorRect.new()

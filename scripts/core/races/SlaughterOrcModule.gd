@@ -91,10 +91,7 @@ func execute_active(
 			card.active_used_this_turn = true
 			var stat: String = str(card.meta["butcher_dismantle"].get("stat", "atk"))
 			var val: int = meat.innate_atk if stat == "atk" else meat.innate_hp
-			var destroy_evs := engine._destroy_card_directly(meat, t1.x, t1.y, card.owner, false, null)
-			if not destroy_evs.is_empty():
-				destroy_evs[0].payload["fx_tag"] = "dismantle_cleaver"
-			events.append_array(destroy_evs)
+			events.append_array(engine.execute_tribute(meat, t1.x, t1.y, card.owner, "dismantle_cleaver"))
 			if stat == "atk":
 				ally.atk += val
 			else:
@@ -150,7 +147,7 @@ func execute_spell(
 			var ally := engine.get_unit_at(second_r, second_c)
 			if u != null:
 				var grant_atk: int = u.innate_hp
-				events.append_array(engine._destroy_card_directly(u, target_r, target_c, player, false))
+				events.append_array(engine.execute_tribute(u, target_r, target_c, player))
 				if ally != null:
 					ally.atk += grant_atk
 					events.append(GameEvent.make(GameEvent.Type.BUFF, {
@@ -159,3 +156,52 @@ func execute_spell(
 			return {"handled": true, "events": events}
 
 	return {"handled": false}
+
+
+func collect_tribute_summon_candidates(
+	engine: GameEngine,
+	target: CardData,
+	_r: int,
+	_c: int,
+	context: Dictionary,
+	candidates: Array[Dictionary]
+) -> void:
+	var is_combat_kill: bool = bool(context.get("is_combat_kill", false))
+	var killer_owner: int = int(context.get("killer_owner", 0))
+	var attacker: CardData = context.get("attacker", null)
+
+	# 1) 도살(Slaughter): 전투로 처치한 유닛을 제물로 고기를 제물 소환 (턴당 1회)
+	if is_combat_kill and target.category == CardData.Category.UNIT \
+		and attacker != null and bool(attacker.meta.get("slaughter", false)) \
+		and not bool(engine.slaughter_used_this_turn.get(attacker.owner, false)):
+		var atk_owner: int = attacker.owner
+		var snap_target: CardData = target
+		candidates.append({
+			"id": "slaughter",
+			"owner": atk_owner,
+			"priority": GameEngine.TRIBUTE_PRIORITY_CARD_PASSIVE,
+			"destroy_fx": "slaughter_cleaver",
+			"require_empty_cell": true,
+			"execute": func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
+				eng.slaughter_used_this_turn[atk_owner] = true
+				var meat := CardData.create_meat(eng._alloc_id(), atk_owner, snap_target)
+				eng.set_card_at(tr, tc, meat)
+				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": atk_owner, "card": meat, "r": tr, "c": tc, "is_meat": true})],
+		})
+
+	# 2) 오크 푸줏간(slaughter_on_ally_death): 적에게 파괴된 아군 유닛을 제물로 아군 고기를 제물 소환
+	if target.category == CardData.Category.UNIT and killer_owner != target.owner \
+		and engine._has_ally_card_with_meta(target.owner, "slaughter_on_ally_death"):
+		var t_owner: int = target.owner
+		var snap_ally: CardData = target
+		candidates.append({
+			"id": "butcher_ally_death",
+			"owner": t_owner,
+			"priority": GameEngine.TRIBUTE_PRIORITY_FIELD_PASSIVE,
+			"destroy_fx": "slaughter_cleaver",
+			"require_empty_cell": true,
+			"execute": func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
+				var ally_meat := CardData.create_meat(eng._alloc_id(), t_owner, snap_ally)
+				eng.set_card_at(tr, tc, ally_meat)
+				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": t_owner, "card": ally_meat, "r": tr, "c": tc, "is_meat": true})],
+		})

@@ -62,3 +62,18 @@ func execute_spell(
 	_second_c: int
 ) -> Dictionary:
 	return {"handled": false}
+
+
+## 제물 소환 규칙 정리:
+## 대상(target)이 파괴·제물 지정될 때 발동하려는 종족별 제물 소환 후보를 candidates에 제출한다.
+## 후보 Dictionary 형식:
+##   { "id": String, "owner": int, "priority": int, "destroy_fx": String, "require_empty_cell": bool, "execute": Callable }
+func collect_tribute_summon_candidates(
+	_engine: GameEngine,
+	_target: CardData,
+	_r: int,
+	_c: int,
+	_context: Dictionary,
+	_candidates: Array[Dictionary]
+) -> void:
+	pass

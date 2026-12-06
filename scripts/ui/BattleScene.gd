@@ -17,6 +17,7 @@ var _token_layer: Control
 var _vfx_layer: Control
 var _targeting_arrow: TargetingArrow
 var _theme_layer: Control
+var _board_split_overlay: Control
 var _history_bar: VBoxContainer
 var _attack_preview_badge: Label
 
@@ -45,6 +46,8 @@ var _draw_piles := {} # { CardData.Category: { "root": Control, "count_lbl": Lab
 
 # 오버레이 / 모달 / 배너 전담 컨트롤러 (BattleOverlayController)
 var _overlays: Node
+# 입력 / 드래그 / 타겟팅 / 액티브 버튼 전담 컨트롤러 (BattleInputController)
+var _input_ctrl: Node
 
 # 대전 모드 / 로컬 2P / 튜토리얼 상태
 var _match_mode: String = "ai" # "ai" | "local_2p" | "tutorial"
@@ -54,9 +57,7 @@ var _hand_viewer_player: int = 1
 var _waiting_hotseat_confirm: bool = false
 var _pending_hotseat_switch: bool = false
 
-# 6-1단계: 선택된 보드 기물 & 2단계 타겟 선택 상태 & 공존 뒤집기 상태
-var _selected_token_id: int = -1
-var _pending_target: Dictionary = {} # { "kind": "active"|"spell2", ... }
+# 공존 뒤집기 상태
 var _flipped_cells := {} # { Vector2i: bool } true면 비우선(뒷면) 카드 표시 중
 
 var _race_modal_backdrop: ColorRect
@@ -70,15 +71,6 @@ var _ai_diff_btns := {}
 # 보드 상태 매핑
 var _tiles: Array = [] # 4x4 of BoardTile
 var _tokens_by_id := {} # { card_id: BoardToken }
-
-# 드래그 / 타겟팅 상태
-enum DragMode { NONE, HAND_CARD, BOARD_TOKEN }
-var _drag_mode: DragMode = DragMode.NONE
-var _dragged_card_view: CardView = null
-var _dragged_token: BoardToken = null
-var _valid_play_cells: Array[Vector2i] = []
-var _valid_move_cells: Array[Vector2i] = []
-var _valid_attack_cells: Array[Vector2i] = []
 
 
 func _ready() -> void:
@@ -98,6 +90,7 @@ func _ready() -> void:
 	event_player.playback_finished.connect(_on_playback_finished)
 
 	sound_mgr = SoundManager.new()
+	sound_mgr.initial_bgm = "battle_%s" % _p1_race_pick
 	add_child(sound_mgr)
 
 	_build_battlefield_ui()
@@ -148,6 +141,9 @@ func _start_match() -> void:
 		if _overlays != null:
 			_overlays.hide_tutorial_hud()
 		events = engine.start_new_game(_p1_race_pick, _p2_race_pick)
+	if sound_mgr != null:
+		sound_mgr.play_race_battle_bgm(_p1_race_pick, 0.35)
+	_apply_board_race_themes(_p1_race_pick, _p2_race_pick)
 	event_player.enqueue(events)
 
 
@@ -187,11 +183,6 @@ func _build_battlefield_ui() -> void:
 		bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(bg_tex)
 
-	# 5) 전장 테이블 2분할 종족 테마 & 구석 프롭 데코 (1~2행 아군 / 3~4행 적군)
-	var theme_script := load("res://scripts/ui/BattlefieldThemeLayer.gd") as GDScript
-	_theme_layer = theme_script.new()
-	add_child(_theme_layer)
-
 	# 은은한 중앙 테이블 매트
 	var table_mat := Panel.new()
 	table_mat.anchor_left = 0.06
@@ -200,12 +191,17 @@ func _build_battlefield_ui() -> void:
 	table_mat.anchor_bottom = 0.95
 	table_mat.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mat_sb := StyleBoxFlat.new()
-	mat_sb.bg_color = Color(0.11, 0.08, 0.07, 0.34)
+	mat_sb.bg_color = Color(0.11, 0.08, 0.07, 0.16)
 	mat_sb.border_color = Color(0.56, 0.42, 0.24, 0.65)
 	mat_sb.set_border_width_all(3)
 	mat_sb.set_corner_radius_all(24)
 	table_mat.add_theme_stylebox_override("panel", mat_sb)
 	add_child(table_mat)
+
+	# 5) 전장 테이블 2분할 종족 테마 & 구석 프롭 데코 (매트 위에 배치해 가림 없이 선명하게 표시)
+	var theme_script := load("res://scripts/ui/BattlefieldThemeLayer.gd") as GDScript
+	_theme_layer = theme_script.new()
+	add_child(_theme_layer)
 
 	# 2. 상단 상대 핸드 (뒷면 부채꼴)
 	_opponent_hand = HandView.new()
@@ -256,6 +252,16 @@ func _build_battlefield_ui() -> void:
 			_board_grid.add_child(tile)
 			row_tiles.append(tile)
 		_tiles.append(row_tiles)
+
+	# 3-B. 4x4 보드 2행~3행 가로 분할선 & 상/하 진영 프레임 오버레이
+	_board_split_overlay = Control.new()
+	_board_split_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_board_split_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_board_split_overlay.z_index = 20
+	_board_split_overlay.draw.connect(_draw_board_split_overlay)
+	add_child(_board_split_overlay)
+	_board_frame.item_rect_changed.connect(_sync_board_split_layout)
+	call_deferred("_sync_board_split_layout")
 
 	# 4. 보드 위 기물 레이어 (자유로운 이동/돌진 연출을 위해 보드 위에 별도 레이어 배치)
 	_token_layer = Control.new()
@@ -336,6 +342,11 @@ func _build_battlefield_ui() -> void:
 	_overlays.hotseat_confirmed.connect(_on_hotseat_confirmed)
 	_overlays.tutorial_retry_requested.connect(_start_match)
 	_overlays.tutorial_next_requested.connect(_on_tutorial_next_stage)
+
+	var in_script := load("res://scripts/ui/BattleInputController.gd") as GDScript
+	_input_ctrl = in_script.new()
+	add_child(_input_ctrl)
+	_input_ctrl.setup(self)
 
 
 func _build_left_hud() -> void:
@@ -730,7 +741,11 @@ func _on_draw_pile_clicked(cat: CardData.Category) -> void:
 func _on_end_turn_pressed() -> void:
 	if not _can_player_interact() or engine.phase != GameEngine.Phase.PLAY:
 		return
+	_cancel_pending_target()
 	_cancel_drag()
+	if _input_ctrl != null:
+		_input_ctrl.selected_token_id = -1
+		_rebuild_active_buttons()
 	var events := engine.end_turn()
 	if _match_mode == "local_2p":
 		if not engine.is_game_over:
@@ -748,6 +763,7 @@ func _on_end_turn_pressed() -> void:
 func _on_surrender_pressed() -> void:
 	if engine.is_game_over or event_player.is_playing or _waiting_hotseat_confirm:
 		return
+	_cancel_pending_target()
 	_cancel_drag()
 	var events := engine.surrender(_active_human_player())
 	event_player.enqueue(events)
@@ -792,218 +808,38 @@ func _on_hand_card_hovered(card_view: CardView, is_hovering: bool) -> void:
 
 
 func _on_hand_card_drag_started(card_view: CardView) -> void:
-	if event_player.is_playing or engine.is_game_over or _waiting_hotseat_confirm or _tutorial_cleared:
-		return
-	var ap := _active_human_player()
-	if engine.current_player != ap or engine.phase != GameEngine.Phase.PLAY:
-		_show_warning_notice(engine.explain_cannot_play_card(ap, card_view.card_data, -1, -1))
-		return
-	_cancel_drag()
-	_drag_mode = DragMode.HAND_CARD
-	_dragged_card_view = card_view
-	card_view.is_dragging = true
-	card_view.z_index = 250
-
-	_valid_play_cells = engine.get_valid_play_cells(ap, card_view.card_data)
-	if _valid_play_cells.is_empty():
-		var reason := engine.explain_cannot_play_card(ap, card_view.card_data, -1, -1)
-		_cancel_drag()
-		_show_warning_notice(reason)
-		return
-	var is_magic := card_view.card_data.category == CardData.Category.MAGIC
-	var is_summon_magic: bool = is_magic and card_view.card_data.meta.get("magic_type", "") == "summon"
-	var is_targeted_magic: bool = is_magic and not is_summon_magic
-	var is_damage_magic: bool = is_targeted_magic and str(card_view.card_data.meta.get("spell_kind", "damage")) in ["damage", "destroy_damaged_unit", "slaughter_grant", "destroy_building", "eviction_order"]
-	var h_type := BoardTile.Highlight.ATTACK if is_damage_magic else BoardTile.Highlight.PLAY_OR_MOVE
-	for pos in _valid_play_cells:
-		_tiles[pos.x][pos.y].set_highlight(h_type)
-
-	if is_targeted_magic:
-		var start := card_view.global_position + card_view.size * 0.5
-		_targeting_arrow.begin(start, Color(0.98, 0.30, 0.25) if is_damage_magic else Color(0.28, 0.92, 0.52))
+	if _input_ctrl != null:
+		_input_ctrl.on_hand_card_drag_started(card_view)
 
 
 func _on_tile_pressed(cell: Vector2i) -> void:
-	if not _pending_target.is_empty():
-		return
-	var front := _get_front_card_at(cell.x, cell.y)
-	if front != null:
-		var tok: BoardToken = _tokens_by_id.get(front.id)
-		if is_instance_valid(tok):
-			_on_token_drag_started(tok)
+	if _input_ctrl != null:
+		_input_ctrl.on_tile_pressed(cell)
 
 
 func _on_tile_hovered(cell: Vector2i, is_hovering: bool) -> void:
-	var front := _get_front_card_at(cell.x, cell.y)
-	if is_hovering and front != null:
-		var tok: BoardToken = _tokens_by_id.get(front.id)
-		if is_instance_valid(tok):
-			_on_token_hovered(tok, true)
-	elif not is_hovering:
-		_preview_panel.clear_preview()
+	if _input_ctrl != null:
+		_input_ctrl.on_tile_hovered(cell, is_hovering)
 
 
 func _on_token_drag_started(token: BoardToken) -> void:
-	if event_player.is_playing or engine.is_game_over or not _pending_target.is_empty():
-		return
-	if token.card_data == null:
-		return
-
-	# 공존 칸은 아군/적군 모두 클릭 시 뒤집기 버튼(아군은 액티브 버튼 포함) 표시
-	_selected_token_id = token.card_data.id
-	_rebuild_active_buttons()
-
-	var ap := _active_human_player()
-	if engine.current_player != ap or engine.phase != GameEngine.Phase.PLAY:
-		if token.card_data.owner == ap:
-			_show_warning_notice("주의!: 드로우 단계입니다. 먼저 우측 더미에서 카드를 1장 뽑으세요.")
-		return
-
-	if token.card_data.owner != ap:
-		return
-
-	if not token.card_data.can_act():
-		# 액티브 효과가 있으면 버튼만 쓰면 되므로 경고 생략, 액티브도 없을 때만 이유 안내
-		if engine.get_active_specs(token.card_data.id).is_empty() and not engine.is_cell_coexisting(token.grid_pos.x, token.grid_pos.y):
-			_show_warning_notice(engine.explain_cannot_board_action(token.card_data.id, -1, -1))
-		return
-
-	_cancel_drag()
-	_drag_mode = DragMode.BOARD_TOKEN
-	_dragged_token = token
-	_valid_move_cells = engine.get_valid_moves(token.card_data.id)
-	_valid_attack_cells = engine.get_valid_attacks(token.card_data.id)
-	var atk_range_cells := engine.get_attack_range_cells(token.card_data.id)
-
-	for pos in _valid_move_cells:
-		_tiles[pos.x][pos.y].set_highlight(BoardTile.Highlight.PLAY_OR_MOVE)
-	for pos in atk_range_cells:
-		_tiles[pos.x][pos.y].set_attack_range_preview(true, false)
-	for pos in _valid_attack_cells:
-		_tiles[pos.x][pos.y].set_highlight(BoardTile.Highlight.ATTACK)
-
-	_targeting_arrow.begin(token.get_center_global(), Color(0.28, 0.94, 0.48))
+	if _input_ctrl != null:
+		_input_ctrl.on_token_drag_started(token)
 
 
 func _input(event: InputEvent) -> void:
-	if _overlays != null and _overlays.is_blocking_input():
-		return
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		_cancel_pending_target()
-		_cancel_drag()
-		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-		_cancel_pending_target()
-		_cancel_drag()
-		return
-
-	# 액티브 / 2단계 마법 타겟 클릭 모드 처리 (단일 진입점 + 이벤트 소비로 이중 호출 원천 차단)
-	if not _pending_target.is_empty():
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			var cell := _get_tile_under_global_pos(get_global_mouse_position())
-			if cell != Vector2i(-1, -1):
-				get_viewport().set_input_as_handled()
-				_handle_pending_target_click(cell)
-		return
-
-	if _drag_mode == DragMode.NONE:
-		return
-
-	if event is InputEventMouseMotion:
-		var mpos := get_global_mouse_position()
-		var hover_cell := _get_tile_under_global_pos(mpos)
-
-		if _drag_mode == DragMode.HAND_CARD and is_instance_valid(_dragged_card_view):
-			var is_targeted_magic: bool = _dragged_card_view.card_data.category == CardData.Category.MAGIC \
-				and _dragged_card_view.card_data.meta.get("magic_type", "") != "summon"
-			if is_targeted_magic:
-				var is_dmg: bool = _dragged_card_view.card_data.meta.get("spell_kind", "damage") == "damage"
-				_targeting_arrow.update_target(mpos, Color(0.98, 0.28, 0.24) if is_dmg else Color(0.28, 0.95, 0.52))
-			else:
-				_dragged_card_view.global_position = mpos - _dragged_card_view.size * 0.5
-				_dragged_card_view.rotation = 0.0
-				_dragged_card_view.scale = Vector2(0.85, 0.85)
-		elif _drag_mode == DragMode.BOARD_TOKEN:
-			var is_atk_hover := _valid_attack_cells.has(hover_cell)
-			var col := Color(0.98, 0.28, 0.24) if is_atk_hover else Color(0.28, 0.95, 0.52)
-			_targeting_arrow.update_target(mpos, col)
-			_update_attack_preview_badge(hover_cell, is_atk_hover)
-
-	elif event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var drop_cell := _get_tile_under_global_pos(get_global_mouse_position())
-		_finish_drag(drop_cell)
-
-
-func _finish_drag(drop_cell: Vector2i) -> void:
-	var events: Array[GameEvent] = []
-	var warn_msg := ""
-
-	var ap := _active_human_player()
-	if _drag_mode == DragMode.HAND_CARD and is_instance_valid(_dragged_card_view):
-		var card := _dragged_card_view.card_data
-		if drop_cell != Vector2i(-1, -1):
-			if _valid_play_cells.has(drop_cell):
-				if card.category == CardData.Category.MAGIC and bool(card.meta.get("two_step", false)):
-					_cancel_drag()
-					var s_kind: String = str(card.meta.get("spell_kind", ""))
-					var step2_hint := "2단계: 스탯을 받을 아군 유닛을 클릭하세요 (우클릭: 취소)" if s_kind == "tree_sacrifice" \
-						else "2단계: ATK 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)"
-					_begin_pending_target({
-						"kind": "spell2",
-						"card_id": card.id,
-						"t1": drop_cell,
-						"valid_cells": engine.get_valid_second_targets(ap, card),
-						"hint": step2_hint,
-						"highlight": BoardTile.Highlight.PLAY_OR_MOVE,
-					})
-					return
-				events = engine.play_card(ap, card.id, drop_cell.x, drop_cell.y)
-			else:
-				warn_msg = engine.explain_cannot_play_card(ap, card, drop_cell.x, drop_cell.y)
-	elif _drag_mode == DragMode.BOARD_TOKEN and is_instance_valid(_dragged_token):
-		var cid := _dragged_token.card_data.id
-		var orig_pos := _dragged_token.grid_pos
-		if drop_cell != Vector2i(-1, -1) and drop_cell != orig_pos:
-			if _valid_attack_cells.has(drop_cell):
-				events = engine.attack_piece(cid, drop_cell.x, drop_cell.y)
-			elif _valid_move_cells.has(drop_cell):
-				events = engine.move_piece(cid, drop_cell.x, drop_cell.y)
-			else:
-				warn_msg = engine.explain_cannot_board_action(cid, drop_cell.x, drop_cell.y)
-
-	_cancel_drag()
-	if warn_msg != "":
-		_show_warning_notice(warn_msg)
-	if not events.is_empty():
-		event_player.enqueue(events)
+	if _input_ctrl != null:
+		_input_ctrl.handle_input(event)
 
 
 func _cancel_drag() -> void:
-	if is_instance_valid(_dragged_card_view):
-		_dragged_card_view.is_dragging = false
-		_dragged_card_view.animate_to_rest(0.18)
-	_dragged_card_view = null
-	_dragged_token = null
-	_drag_mode = DragMode.NONE
-	_valid_play_cells.clear()
-	_valid_move_cells.clear()
-	_valid_attack_cells.clear()
-	_targeting_arrow.stop()
-	if _attack_preview_badge != null:
-		_attack_preview_badge.visible = false
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			_tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
-			_tiles[r][c].set_attack_range_preview(false)
+	if _input_ctrl != null:
+		_input_ctrl.cancel_drag()
 
 
-func _get_tile_under_global_pos(gpos: Vector2) -> Vector2i:
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			var tile: BoardTile = _tiles[r][c]
-			if tile.get_global_rect().has_point(gpos):
-				return Vector2i(r, c)
-	return Vector2i(-1, -1)
+func _cancel_pending_target() -> void:
+	if _input_ctrl != null:
+		_input_ctrl.cancel_pending_target()
 
 
 ## ---------------- 2단계: 비동기 이벤트 큐 연출 핸들러 ----------------
@@ -1042,8 +878,7 @@ func _handle_event(ev: GameEvent) -> void:
 			var db := load("res://scripts/core/CardDatabase.gd") as GDScript
 			var r1_id := str(ev.payload.get("p1_race", "slaughter_orc"))
 			var r2_id := str(ev.payload.get("p2_race", "treelord_elf"))
-			if _theme_layer != null:
-				_theme_layer.set_races(r1_id, r2_id)
+			_apply_board_race_themes(r1_id, r2_id)
 			if _history_bar != null:
 				_history_bar.clear_history()
 			var r1: String = db.get_race_label(r1_id)
@@ -1297,6 +1132,7 @@ func _handle_event(ev: GameEvent) -> void:
 			var tok := _spawn_token(card, Vector2i(r, c))
 			var center: Vector2 = _tiles[r][c].get_center_global()
 			sound_mgr.play_sfx("victory", 0.0)
+			sound_mgr.play_race_hero_bgm(card.race, 0.15)
 			if card.race == "treelord_elf":
 				_trigger_emerald_wave()
 			vfx_mgr.spawn_summon_ring(center, Color(1.0, 0.84, 0.24))
@@ -1578,6 +1414,92 @@ func _sync_tile_owners() -> void:
 			_tiles[r][c].set_owner_visual(engine.get_cell_owner(r, c))
 
 
+func _apply_board_race_themes(ally_race: String, enemy_race: String) -> void:
+	if _theme_layer != null:
+		_theme_layer.set_races(ally_race, enemy_race)
+	for r in _tiles.size():
+		var zone_race := enemy_race if r < 2 else ally_race
+		for c in _tiles[r].size():
+			_tiles[r][c].set_zone_race(zone_race)
+	_sync_board_split_layout()
+
+
+func _sync_board_split_layout() -> void:
+	if _tiles.size() >= 4 and _tiles[1].size() > 0 and _tiles[2].size() > 0 and _board_frame != null:
+		var r1_bot: float = _tiles[1][0].global_position.y + _tiles[1][0].size.y
+		var r2_top: float = _tiles[2][0].global_position.y
+		var split_y: float = (r1_bot + r2_top) * 0.5
+		var b_rect := Rect2(_board_frame.global_position, _board_frame.size)
+		if _theme_layer != null and split_y > 10.0:
+			if _theme_layer.has_method("set_board_rect"):
+				_theme_layer.set_board_rect(b_rect, split_y)
+			elif _theme_layer.has_method("set_split_y"):
+				_theme_layer.set_split_y(split_y)
+	if _board_split_overlay != null:
+		_board_split_overlay.queue_redraw()
+
+
+func _race_split_accent(race_id: String, alpha: float) -> Color:
+	match race_id:
+		"slaughter_orc":
+			return Color(0.95, 0.24, 0.18, alpha)
+		"treelord_elf":
+			return Color(0.28, 0.90, 0.48, alpha)
+		"pilot_dwarf":
+			return Color(0.96, 0.74, 0.24, alpha)
+		_:
+			return Color(0.84, 0.72, 0.44, alpha)
+
+
+func _draw_board_split_overlay() -> void:
+	if _board_split_overlay == null or _board_frame == null or _tiles.size() < 4:
+		return
+	var fr_pos: Vector2 = _board_frame.global_position
+	var fr_size: Vector2 = _board_frame.size
+	if fr_size.x < 40.0 or fr_size.y < 40.0:
+		return
+	var r1_bot: float = _tiles[1][0].global_position.y + _tiles[1][0].size.y
+	var r2_top: float = _tiles[2][0].global_position.y
+	var mid_y: float = (r1_bot + r2_top) * 0.5
+	if mid_y <= fr_pos.y or mid_y >= fr_pos.y + fr_size.y:
+		mid_y = fr_pos.y + fr_size.y * 0.5
+
+	var p1_r: String = _theme_layer.p1_race if _theme_layer != null else _p1_race_pick
+	var p2_r: String = _theme_layer.p2_race if _theme_layer != null else _p2_race_pick
+	var top_col := _race_split_accent(p2_r, 0.92)
+	var bot_col := _race_split_accent(p1_r, 0.92)
+
+	var x0 := fr_pos.x + 2.0
+	var x1 := fr_pos.x + fr_size.x - 2.0
+	var y0 := fr_pos.y + 2.0
+	var y1 := fr_pos.y + fr_size.y - 2.0
+
+	# 상단 절반(적 진영: 1~2행) 보드 외곽선
+	_board_split_overlay.draw_polyline(PackedVector2Array([
+		Vector2(x0, mid_y), Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, mid_y)
+	]), top_col, 4.0)
+	# 하단 절반(아군 진영: 3~4행) 보드 외곽선
+	_board_split_overlay.draw_polyline(PackedVector2Array([
+		Vector2(x0, mid_y), Vector2(x0, y1), Vector2(x1, y1), Vector2(x1, mid_y)
+	]), bot_col, 4.0)
+
+	# 2행과 3행 사이 중앙 가로 전선 경계선 (확연한 2분할 바)
+	_board_split_overlay.draw_line(Vector2(x0 - 6.0, mid_y - 2.5), Vector2(x1 + 6.0, mid_y - 2.5), top_col, 2.5)
+	_board_split_overlay.draw_line(Vector2(x0 - 6.0, mid_y + 2.5), Vector2(x1 + 6.0, mid_y + 2.5), bot_col, 2.5)
+	_board_split_overlay.draw_line(Vector2(x0 - 8.0, mid_y), Vector2(x1 + 8.0, mid_y), Color(1.0, 0.92, 0.62, 0.96), 2.5)
+
+	# 좌·중앙·우 경계 마름모 장식
+	for mx in [x0, (x0 + x1) * 0.5, x1]:
+		var pts := PackedVector2Array([
+			Vector2(mx, mid_y - 6.0),
+			Vector2(mx + 6.0, mid_y),
+			Vector2(mx, mid_y + 6.0),
+			Vector2(mx - 6.0, mid_y),
+		])
+		_board_split_overlay.draw_colored_polygon(pts, Color(1.0, 0.90, 0.55, 0.96))
+		_board_split_overlay.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color(0.16, 0.12, 0.08, 0.95), 1.5)
+
+
 func _sync_all_board_visuals() -> void:
 	_sync_tile_owners()
 	# 더 이상 공존하지 않는 칸의 뒤집기 상태 정리
@@ -1622,72 +1544,9 @@ func _push_history(icon_text: String, summary: String, border_col: Color) -> voi
 		_history_bar.push_entry(icon_text, summary, border_col)
 
 
-func _update_attack_preview_badge(hover_cell: Vector2i, is_atk_hover: bool) -> void:
-	if _attack_preview_badge == null:
-		return
-	if not is_atk_hover or not is_instance_valid(_dragged_token) or hover_cell == Vector2i(-1, -1):
-		_attack_preview_badge.visible = false
-		return
-	var attacker := _dragged_token.card_data
-	var defender := engine.get_card_at(hover_cell.x, hover_cell.y)
-	if attacker == null or defender == null:
-		_attack_preview_badge.visible = false
-		return
-
-	var is_effect_dmg := attacker.category == CardData.Category.UNIT and attacker.behavior == "mage"
-	var total_dmg := attacker.atk + attacker.pending_attack_boost
-	if defender.category == CardData.Category.BUILDING:
-		total_dmg += int(attacker.meta.get("demolition", 0))
-
-	var def_after := defender.defense if is_effect_dmg else maxi(0, defender.defense - total_dmg)
-	var hp_dmg := total_dmg if is_effect_dmg else maxi(0, total_dmg - defender.defense)
-	var hp_after := maxi(0, defender.hp - hp_dmg)
-
-	if hp_after <= 0:
-		_attack_preview_badge.text = "💀 처치! (%d 피해)" % total_dmg
-	elif defender.defense > 0 and not is_effect_dmg:
-		_attack_preview_badge.text = "DEF %d→%d  |  HP %d→%d" % [defender.defense, def_after, defender.hp, hp_after]
-	else:
-		_attack_preview_badge.text = "HP %d → %d (-%d)" % [defender.hp, hp_after, hp_dmg]
-
-	_attack_preview_badge.visible = true
-	var center: Vector2 = _tiles[hover_cell.x][hover_cell.y].get_center_global()
-	_attack_preview_badge.global_position = center + Vector2(-_attack_preview_badge.size.x * 0.5, -72.0)
-
-
 func _rebuild_active_buttons() -> void:
-	if _active_box == null:
-		return
-	for ch in _active_box.get_children():
-		ch.queue_free()
-	if _selected_token_id <= 0:
-		return
-
-	# 공존 칸이면 내 턴이 아니어도(관전/확인용) 카드 뒤집기 버튼 표시!
-	var found := engine.find_card_on_board(_selected_token_id)
-	if not found.is_empty():
-		var cell := Vector2i(int(found["r"]), int(found["c"]))
-		if engine.is_cell_coexisting(cell.x, cell.y):
-			var flip_btn := Button.new()
-			flip_btn.text = "⇄ 카드 뒤집기"
-			flip_btn.custom_minimum_size = Vector2(0, 38)
-			flip_btn.modulate = Color(0.66, 0.92, 1.18)
-			flip_btn.pressed.connect(func() -> void: _flip_coexist_cell(cell))
-			_active_box.add_child(flip_btn)
-
-	if not _can_player_interact() or engine.phase != GameEngine.Phase.PLAY:
-		return
-	var specs := engine.get_active_specs(_selected_token_id)
-	for sp in specs:
-		var btn := Button.new()
-		btn.text = "[액티브] %s" % str(sp["label"])
-		btn.custom_minimum_size = Vector2(0, 38)
-		btn.modulate = Color(1.15, 0.95, 0.45)
-		var aid: String = str(sp["id"])
-		var steps: int = int(sp["steps"])
-		var cid: int = _selected_token_id
-		btn.pressed.connect(func() -> void: _on_active_button_pressed(cid, aid, steps))
-		_active_box.add_child(btn)
+	if _input_ctrl != null:
+		_input_ctrl.rebuild_active_buttons()
 
 
 func _flip_coexist_cell(cell: Vector2i) -> void:
@@ -1700,139 +1559,14 @@ func _flip_coexist_cell(cell: Vector2i) -> void:
 		await cur_tok.play_flip_out()
 	_flipped_cells[cell] = not bool(_flipped_cells.get(cell, false))
 	var new_front := _get_front_card_at(cell.x, cell.y)
-	if new_front != null:
-		_selected_token_id = new_front.id
+	if new_front != null and _input_ctrl != null:
+		_input_ctrl.selected_token_id = new_front.id
 	_sync_all_board_visuals()
 	var new_tok: BoardToken = _tokens_by_id.get(new_front.id) if new_front != null else null
 	if is_instance_valid(new_tok):
 		await new_tok.play_flip_in()
 		var partner := engine.get_building_at(cell.x, cell.y) if new_front.category == CardData.Category.UNIT else engine.get_unit_at(cell.x, cell.y)
 		_preview_panel.show_card(new_front, true, partner, engine.get_coexist_mode(cell.x, cell.y))
-
-
-func _on_active_button_pressed(card_id: int, active_id: String, steps: int) -> void:
-	_cancel_drag()
-	_cancel_pending_target()
-	if steps == 0:
-		var evs := engine.execute_active(card_id, active_id)
-		_selected_token_id = -1
-		_rebuild_active_buttons()
-		if not evs.is_empty():
-			event_player.enqueue(evs)
-		return
-	var valid1 := engine.get_active_targets(card_id, active_id, 1)
-	if valid1.is_empty():
-		return
-	var is_atk := active_id == "hook_execute"
-	var hint := "대상을 클릭하세요 (우클릭: 취소)"
-	match active_id:
-		"hook_execute": hint = "처형할 적 대상을 클릭하세요 (우클릭: 취소)"
-		"dismantle": hint = "1단계: 해체할 아군 고기를 클릭하세요 (우클릭: 취소)"
-		"priest_return_grant": hint = "귀환을 부여할 인접 아군을 클릭하세요 (우클릭: 취소)"
-		"priest_heal": hint = "회복할 부상 아군을 클릭하세요 (우클릭: 취소)"
-		"priest_spirit_summon": hint = "바람 정령을 소환할 바람 사원을 클릭하세요 (우클릭: 취소)"
-		"temple_growth": hint = "고목으로 성장시킬 아군 나무를 클릭하세요 (우클릭: 취소)"
-		"temple_summon": hint = "씨앗 나무를 소환할 빈 칸을 클릭하세요 (우클릭: 취소)"
-		"temple_extra_action": hint = "추가 행동력을 줄 아군 유닛을 클릭하세요 (우클릭: 취소)"
-		"unboard": hint = "하차할 인접 빈 칸을 클릭하세요 (우클릭: 취소)"
-		"excavate": hint = "굴착할 인접 빈 칸을 클릭하세요 (행 번호만큼 임시 ATK+)"
-		"fortress_fuse": hint = "융합할 미탑승 아군 기동요새를 클릭하세요 (우클릭: 취소)"
-	_begin_pending_target({
-		"kind": "active",
-		"card_id": card_id,
-		"active_id": active_id,
-		"steps": steps,
-		"step": 1,
-		"valid_cells": valid1,
-		"hint": hint,
-		"highlight": BoardTile.Highlight.ATTACK if is_atk else BoardTile.Highlight.PLAY_OR_MOVE,
-	})
-
-
-func _begin_pending_target(spec: Dictionary) -> void:
-	_clear_lifted_tokens()
-	_pending_target = spec
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			_tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
-			_tiles[r][c].set_attack_range_preview(false)
-	var h: BoardTile.Highlight = spec["highlight"]
-	for pos in spec["valid_cells"]:
-		_tiles[pos.x][pos.y].set_highlight(h)
-	# 2단계 대상 지정 중 1차 지정된 카드가 있으면 미세하게 공중에 띄워 선택 상태를 명확히 표시!
-	if spec.has("t1"):
-		var t1: Vector2i = spec["t1"]
-		var front := _get_front_card_at(t1.x, t1.y)
-		if front != null:
-			var tok: BoardToken = _tokens_by_id.get(front.id)
-			if is_instance_valid(tok):
-				tok.set_selected_lift(true)
-				sound_mgr.play_sfx("card_draw", 0.04, -3.0)
-	_phase_hint_label.text = str(spec["hint"])
-
-
-func _clear_lifted_tokens() -> void:
-	for tid in _tokens_by_id.keys():
-		var tok: BoardToken = _tokens_by_id[tid]
-		if is_instance_valid(tok):
-			tok.set_selected_lift(false)
-
-
-func _handle_pending_target_click(cell: Vector2i) -> void:
-	if _pending_target.is_empty():
-		return
-	var valid: Array = _pending_target["valid_cells"]
-	if not valid.has(cell):
-		_show_warning_notice("주의!: 선택한 칸은 유효한 대상이 아닙니다. (%s)" % str(_pending_target.get("hint", "")))
-		return
-
-	var kind: String = str(_pending_target["kind"])
-	if kind == "spell2":
-		var cid: int = int(_pending_target["card_id"])
-		var t1: Vector2i = _pending_target["t1"]
-		_cancel_pending_target()
-		var evs := engine.play_card(_active_human_player(), cid, t1.x, t1.y, cell.x, cell.y)
-		if not evs.is_empty():
-			event_player.enqueue(evs)
-	elif kind == "active":
-		var cid: int = int(_pending_target["card_id"])
-		var aid: String = str(_pending_target["active_id"])
-		var steps: int = int(_pending_target["steps"])
-		var cur_step: int = int(_pending_target["step"])
-		if cur_step == 1 and steps == 2:
-			var valid2 := engine.get_active_targets(cid, aid, 2)
-			_begin_pending_target({
-				"kind": "active",
-				"card_id": cid,
-				"active_id": aid,
-				"steps": 2,
-				"step": 2,
-				"t1": cell,
-				"valid_cells": valid2,
-				"hint": "2단계: 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)",
-				"highlight": BoardTile.Highlight.PLAY_OR_MOVE,
-			})
-		else:
-			var t1: Vector2i = _pending_target.get("t1", cell)
-			var t2: Vector2i = cell if steps == 2 else Vector2i(-1, -1)
-			_cancel_pending_target()
-			_selected_token_id = -1
-			_rebuild_active_buttons()
-			var evs := engine.execute_active(cid, aid, t1, t2)
-			if not evs.is_empty():
-				event_player.enqueue(evs)
-
-
-func _cancel_pending_target() -> void:
-	_clear_lifted_tokens()
-	if _pending_target.is_empty():
-		return
-	_pending_target.clear()
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			_tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
-			_tiles[r][c].set_attack_range_preview(false)
-	_refresh_controls_state()
 
 
 func _update_deck_counts() -> void:
@@ -1899,8 +1633,18 @@ func _show_vs_intro(p1_race_name: String, p2_race_name: String) -> void:
 
 
 func _show_hero_cutin(hero_card: CardData) -> void:
-	if _overlays != null:
-		await _overlays.show_hero_cutin(hero_card, _speed_mult)
+	if _overlays == null:
+		return
+	if sound_mgr != null:
+		match hero_card.race:
+			"treelord_elf":
+				sound_mgr.play_sfx("emerald_chime", 0.02, 2.0)
+			"pilot_dwarf":
+				sound_mgr.play_sfx("hammer_smash", 0.02, 2.0)
+			_:
+				sound_mgr.play_sfx("victory", 0.02, 0.0)
+		sound_mgr.play_race_hero_bgm(hero_card.race, 0.45)
+	await _overlays.show_hero_cutin(hero_card, _speed_mult)
 
 
 func _open_graveyard_modal() -> void:

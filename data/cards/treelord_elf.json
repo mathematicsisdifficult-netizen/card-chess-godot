@@ -137,7 +137,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "나무파괴 → 아군 스탯부여",
+      "effect_text": "제물(아군 나무)→아군 스탯부여",
       "meta": { "magic_type": "normal", "spell_kind": "tree_sacrifice", "two_step": true },
       "art_path": "res://assets/cards/elf_rider.png",
       "collectible": true
@@ -151,7 +151,7 @@
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
-      "effect_text": "영웅 · 숲의지배 · 엔트소환",
+      "effect_text": "영웅 · 숲의지배 · 제물소환(엔트소환)",
       "meta": { "hero": true, "forest_lord": true, "ent_summon": true },
       "art_path": "res://assets/cards/elf_golem.png",
       "collectible": false

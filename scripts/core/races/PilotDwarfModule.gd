@@ -159,15 +159,13 @@ func execute_active(
 				return {"handled": true, "events": events}
 			card.fuse_used = true
 			var fused := CardData.create_rampage_fortress(engine._alloc_id(), card.owner, card, fort)
-			engine.clear_slot(r, c, card)
-			engine.clear_slot(t1.x, t1.y, fort)
-			engine.graveyard[card.owner].append(card)
-			engine.graveyard[card.owner].append(fort)
-			events.append(GameEvent.make(GameEvent.Type.DESTROY, {"card": card, "r": r, "c": c}))
-			events.append(GameEvent.make(GameEvent.Type.DESTROY, {"card": fort, "r": t1.x, "c": t1.y}))
-			engine._grant_basic_actions(fused)
-			engine.set_card_at(t1.x, t1.y, fused)
-			events.append(GameEvent.make(GameEvent.Type.PROMOTE, {"player": card.owner, "card": fused, "r": t1.x, "c": t1.y}))
+			var summoner_owner: int = card.owner
+			var fuse_fn := func(eng: GameEngine, fr: int, fc: int) -> Array[GameEvent]:
+				eng._grant_basic_actions(fused)
+				eng.set_card_at(fr, fc, fused)
+				return [GameEvent.make(GameEvent.Type.PROMOTE, {"player": summoner_owner, "card": fused, "r": fr, "c": fc})]
+			var extra_tributes: Array = [{"card": card, "r": r, "c": c}]
+			events.append_array(engine.execute_tribute_summon(fort, t1.x, t1.y, summoner_owner, fuse_fn, extra_tributes, "", "fortress_fuse"))
 			return {"handled": true, "events": events}
 
 	return {"handled": false}

@@ -11,6 +11,8 @@ const VFX_SPRITES := {
 	"gear": "res://assets/vfx/dwarf_gear.png",
 	"hammer": "res://assets/vfx/dwarf_hammer.png",
 	"hook": "res://assets/vfx/rusty_hook.png",
+	"elf_leaf": "res://assets/vfx/elf_leaf_swirl.png",
+	"elf_sun": "res://assets/vfx/elf_sun_rune.png",
 }
 
 var _tex_cache := {}
@@ -23,6 +25,7 @@ var _hooks: Array[Dictionary] = []
 var _splatters: Array[Dictionary] = []
 var _hammers: Array[Dictionary] = []
 var _vortexes: Array[Dictionary] = []
+var _sprite_bursts: Array[Dictionary] = []
 var _debris: Array[Dictionary] = []
 var _flashes: Array[Dictionary] = []
 
@@ -78,7 +81,7 @@ func _process(delta: float) -> void:
 			_projectiles.remove_at(i)
 		dirty = true
 
-	for arr in [_cleavers, _bites, _hooks, _splatters, _hammers, _vortexes, _flashes]:
+	for arr in [_cleavers, _bites, _hooks, _splatters, _hammers, _vortexes, _sprite_bursts, _flashes]:
 		for i in range(arr.size() - 1, -1, -1):
 			var it: Dictionary = arr[i]
 			it["age"] = float(it["age"]) + delta
@@ -181,6 +184,22 @@ func _draw() -> void:
 	for vx in _vortexes:
 		_draw_growth_vortex(vx, origin)
 
+	# 종족 전용 회전/확산 스프라이트 버스트 (엘프 잎사귀 회오리 / 태양 룬)
+	for sb in _sprite_bursts:
+		var tex: Texture2D = _tex_cache.get(str(sb["key"]))
+		if tex == null:
+			continue
+		var t: float = clampf(float(sb["age"]) / float(sb["life"]), 0.0, 1.0)
+		var sc: float = lerpf(float(sb["s0"]), float(sb["s1"]), 1.0 - pow(1.0 - t, 2.0))
+		var rot: float = float(sb["rot0"]) + float(sb["rot_spd"]) * float(sb["age"])
+		var alpha: float = sin(t * PI) if bool(sb.get("pulse_alpha", false)) else (1.0 - pow(t, 1.8))
+		var mod: Color = sb["color"]
+		mod.a *= clampf(alpha, 0.0, 1.0)
+		var sz := Vector2(128.0, 128.0) * sc
+		draw_set_transform(sb["pos"] - origin, rot, Vector2.ONE)
+		draw_texture_rect(tex, Rect2(-sz * 0.5, sz), false, mod)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	# 고피해/처치 전체 화면 플래시 (1-A 묵직한 연출)
 	for fl in _flashes:
 		var t: float = clampf(float(fl["age"]) / float(fl["life"]), 0.0, 1.0)
@@ -239,6 +258,7 @@ func spawn_shield_burst(global_pos: Vector2) -> void:
 
 func spawn_heal_burst(global_pos: Vector2) -> void:
 	_spawn_ring(global_pos, 12.0, 52.0, Color(0.32, 0.98, 0.54), 0.42, 4.5)
+	_spawn_sprite_burst("elf_sun", global_pos, 0.35, 1.05, 0.52, 2.2, Color(1.0, 0.98, 0.85, 0.88), true)
 	for _i in 16:
 		var ox := randf_range(-28.0, 28.0)
 		var oy := randf_range(-10.0, 22.0)
@@ -622,9 +642,26 @@ func play_hook_execute(from_global: Vector2, to_global: Vector2, target_token: C
 	queue_redraw()
 
 
-## 트리로드 엘프: 나무 성장 시 그 칸에 상승하는 거꾸로 뒤집힌 연녹색 나선 회오리
+func _spawn_sprite_burst(key: String, pos: Vector2, s0: float, s1: float, life: float, rot_spd: float = 2.6, col: Color = Color.WHITE, pulse_alpha: bool = false) -> void:
+	_sprite_bursts.append({
+		"key": key,
+		"pos": pos,
+		"s0": s0,
+		"s1": s1,
+		"rot0": randf() * TAU,
+		"rot_spd": rot_spd,
+		"color": col,
+		"pulse_alpha": pulse_alpha,
+		"age": 0.0,
+		"life": maxf(0.1, life),
+	})
+	queue_redraw()
+
+
+## 트리로드 엘프: 나무 성장 시 그 칸에 상승하는 거꾸로 뒤집힌 연녹색 나선 회오리 + 에메랄드 잎사귀 스프라이트
 func play_tree_growth_vortex(global_pos: Vector2) -> void:
 	_vortexes.append({"pos": global_pos, "age": 0.0, "life": 0.78})
+	_spawn_sprite_burst("elf_leaf", global_pos, 0.30, 1.18, 0.74, 3.8, Color(0.88, 1.0, 0.92, 0.95), true)
 	for _i in 20:
 		var ang := randf() * TAU
 		var rad := randf_range(12.0, 42.0)
@@ -641,10 +678,12 @@ func play_tree_growth_vortex(global_pos: Vector2) -> void:
 	await get_tree().create_timer(0.46).timeout
 
 
-## 트리로드 엘프: 프로모션 & 액티브 발동 시 필드 전반 에메랄드 파동
+## 트리로드 엘프: 프로모션 & 액티브 발동 시 필드 전반 에메랄드 파동 + 자연 잎사귀 룬 확산
 func play_emerald_wave(board_center: Vector2, max_radius: float = 340.0) -> void:
 	_spawn_ring(board_center, 24.0, max_radius, Color(0.18, 0.95, 0.54, 0.95), 0.58, 9.0)
 	_spawn_ring(board_center, 10.0, max_radius * 0.78, Color(0.62, 1.0, 0.78, 0.85), 0.48, 5.5)
+	_spawn_sprite_burst("elf_leaf", board_center, 0.55, 2.85, 0.72, 2.8, Color(0.82, 1.0, 0.88, 0.85), false)
+	_spawn_sprite_burst("elf_sun", board_center, 0.35, 1.95, 0.60, -1.8, Color(1.0, 0.96, 0.74, 0.70), true)
 	for _i in 26:
 		var ang := randf() * TAU
 		var spd := randf_range(120.0, 320.0)

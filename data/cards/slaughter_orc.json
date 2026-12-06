@@ -52,7 +52,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 액티브:해체(ATK)",
+      "effect_text": "석상 · 제물:해체(ATK)",
       "meta": { "butcher_dismantle": { "stat": "atk", "label": "해체(ATK)" } },
       "art_path": "res://assets/cards/orc_fortress.png",
       "collectible": true
@@ -66,7 +66,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 액티브:해체(최대HP)",
+      "effect_text": "석상 · 제물:해체(최대HP)",
       "meta": { "butcher_dismantle": { "stat": "max_hp", "label": "해체(최대HP)" } },
       "art_path": "res://assets/cards/orc_fortress.png",
       "collectible": true
@@ -80,7 +80,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 아군사망→고기",
+      "effect_text": "석상 · 제물소환(아군사망→고기)",
       "meta": { "slaughter_on_ally_death": true },
       "art_path": "res://assets/cards/orc_fortress.png",
       "collectible": true
@@ -108,7 +108,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "부상 적 파괴→아군ATK",
+      "effect_text": "제물(부상 적)→아군ATK",
       "meta": { "magic_type": "normal", "spell_kind": "slaughter_grant", "two_step": true },
       "art_path": "res://assets/cards/orc_fire_strike.png",
       "collectible": true

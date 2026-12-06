@@ -6,5 +6,5 @@ if not exist "%GODOT_CONSOLE%" (
   exit /b 1
 )
 
-"%GODOT_CONSOLE%" --headless --path "%~dp0" --script "res://scripts/tests/sim_ai_balance.gd" -- %*
+"%GODOT_CONSOLE%" --headless --path "%~dp0." --script "res://scripts/tests/sim_ai_balance.gd" -- %*
 endlocal

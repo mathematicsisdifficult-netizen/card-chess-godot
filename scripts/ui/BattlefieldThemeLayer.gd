@@ -10,6 +10,8 @@ extends Control
 
 var p1_race: String = "slaughter_orc"
 var p2_race: String = "treelord_elf"
+var split_y_override: float = -1.0
+var board_rect_override: Rect2 = Rect2()
 var _time: float = 0.0
 var _tex_cache := {}
 
@@ -38,6 +40,20 @@ func set_races(ally_race: String, enemy_race: String) -> void:
 	queue_redraw()
 
 
+func set_split_y(y: float) -> void:
+	if absf(split_y_override - y) > 0.5:
+		split_y_override = y
+		queue_redraw()
+
+
+func set_board_rect(rect: Rect2, split_y: float) -> void:
+	var changed := (rect != board_rect_override) or (absf(split_y_override - split_y) > 0.5)
+	board_rect_override = rect
+	split_y_override = split_y
+	if changed:
+		queue_redraw()
+
+
 func _process(delta: float) -> void:
 	_time += delta
 	queue_redraw()
@@ -49,34 +65,54 @@ func _draw() -> void:
 	if w <= 10.0 or h <= 10.0:
 		return
 
-	var mid_y := h * 0.50
+	var mid_y := split_y_override if split_y_override > 10.0 else (h * 0.43)
 
-	# 1) 상단(적 진영: 3~4행) & 하단(아군 진영: 1~2행) 종족별 전장 틴트
+	# 1) 상단(적 진영: 2행 위) & 하단(아군 진영: 3행 아래) 종족별 전장 틴트
 	draw_rect(Rect2(0.0, 0.0, w, mid_y), _race_floor_tint(p2_race), true)
 	draw_rect(Rect2(0.0, mid_y, w, h - mid_y), _race_floor_tint(p1_race), true)
 
-	# 중앙 전선 경계선 (은은한 황금/종족 경계)
-	draw_line(Vector2(0.0, mid_y), Vector2(w, mid_y), Color(0.92, 0.78, 0.42, 0.34), 2.5)
-	draw_line(Vector2(0.0, mid_y - 3.0), Vector2(w, mid_y - 3.0), _race_accent(p2_race, 0.25), 2.0)
-	draw_line(Vector2(0.0, mid_y + 3.0), Vector2(w, mid_y + 3.0), _race_accent(p1_race, 0.25), 2.0)
+	# 2행~3행 경계선 기준 양 진영 전선 글로우 & 가로 분할선
+	draw_rect(Rect2(0.0, mid_y - 18.0, w, 18.0), _race_accent(p2_race, 0.16), true)
+	draw_rect(Rect2(0.0, mid_y, w, 18.0), _race_accent(p1_race, 0.16), true)
+	draw_line(Vector2(0.0, mid_y), Vector2(w, mid_y), Color(0.98, 0.86, 0.48, 0.68), 3.0)
+	draw_line(Vector2(0.0, mid_y - 4.0), Vector2(w, mid_y - 4.0), _race_accent(p2_race, 0.55), 2.5)
+	draw_line(Vector2(0.0, mid_y + 4.0), Vector2(w, mid_y + 4.0), _race_accent(p1_race, 0.55), 2.5)
 
-	# 2) 상단 구석 (적 종족 프롭: 좌상단 & 우상단 보드 바깥 구석)
-	_draw_race_props(p2_race, Vector2(w * 0.16, h * 0.22), Vector2(w * 0.84, h * 0.22), true)
+	# 2) 상/하단 4구석 종족 프롭: 좌측 HUD(0.20w) ~ 보드 좌측, 보드 우측 ~ 우측 HUD(0.81w) 사이 빈 공간에 정확히 배치!
+	var left_x := w * 0.25
+	var right_x := w * 0.75
+	var top_prop_y := clampf(mid_y * 0.56, h * 0.16, mid_y - 52.0)
+	var bot_prop_y := clampf(mid_y + (h - mid_y) * 0.30, mid_y + 56.0, h * 0.72)
 
-	# 3) 하단 구석 (아군 종족 프롭: 좌하단 & 우하단 보드 바깥 구석)
-	_draw_race_props(p1_race, Vector2(w * 0.16, h * 0.74), Vector2(w * 0.84, h * 0.74), false)
+	if board_rect_override.size.x > 40.0 and board_rect_override.size.y > 40.0:
+		var hud_left_edge := w * 0.202
+		var hud_right_edge := w * 0.805
+		var b_left := board_rect_override.position.x
+		var b_right := board_rect_override.position.x + board_rect_override.size.x
+		var b_top := board_rect_override.position.y
+		var b_bot := board_rect_override.position.y + board_rect_override.size.y
+		left_x = clampf((hud_left_edge + b_left) * 0.5, hud_left_edge + 38.0, b_left - 44.0)
+		right_x = clampf((b_right + hud_right_edge) * 0.5, b_right + 44.0, hud_right_edge - 38.0)
+		top_prop_y = lerpf(b_top, mid_y, 0.48)
+		bot_prop_y = lerpf(mid_y, b_bot, 0.52)
+
+	# 상단 2구석 (적 종족 프롭: 1~2행 좌/우)
+	_draw_race_props(p2_race, Vector2(left_x, top_prop_y), Vector2(right_x, top_prop_y), true)
+
+	# 하단 2구석 (아군 종족 프롭: 3~4행 좌/우)
+	_draw_race_props(p1_race, Vector2(left_x, bot_prop_y), Vector2(right_x, bot_prop_y), false)
 
 
 func _race_floor_tint(race_id: String) -> Color:
 	match race_id:
 		"slaughter_orc":
-			return Color(0.38, 0.06, 0.06, 0.30)
+			return Color(0.46, 0.06, 0.06, 0.48)
 		"treelord_elf":
-			return Color(0.06, 0.28, 0.14, 0.28)
+			return Color(0.05, 0.34, 0.16, 0.46)
 		"pilot_dwarf":
-			return Color(0.32, 0.22, 0.06, 0.28)
+			return Color(0.38, 0.25, 0.06, 0.46)
 		_:
-			return Color(0.14, 0.12, 0.10, 0.22)
+			return Color(0.14, 0.12, 0.10, 0.28)
 
 
 func _race_accent(race_id: String, alpha: float) -> Color:

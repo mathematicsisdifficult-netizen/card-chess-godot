@@ -410,6 +410,12 @@ func _rebuild_visuals() -> void:
 	_glow.visible = is_playable and not is_face_down and not is_preview_mode and not is_magic_card
 
 
+const ART_FALLBACKS := {
+	"res://assets/cards/orc_warrior.png": "res://assets/cards/orc_golem.png",
+	"res://assets/cards/elf_mage.png": "res://assets/cards/elf_heal_spell.png",
+}
+
+
 static func _load_tex(path: String) -> Texture2D:
 	if path == "":
 		return null
@@ -420,6 +426,12 @@ static func _load_tex(path: String) -> Texture2D:
 		if res is Texture2D:
 			_tex_cache[path] = res
 			return res
+	var fb: String = str(ART_FALLBACKS.get(path, ""))
+	if fb != "" and ResourceLoader.exists(fb):
+		var fb_res := load(fb)
+		if fb_res is Texture2D:
+			_tex_cache[path] = fb_res
+			return fb_res
 	return null
 
 

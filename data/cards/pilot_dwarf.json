@@ -164,7 +164,7 @@
       "defense": 2,
       "behavior": "rider",
       "building_type": "",
-      "effect_text": "영웅 · 기병 · 폭주요새융합",
+      "effect_text": "영웅 · 기병 · 제물소환(폭주요새융합)",
       "meta": {
         "hero": true,
         "building_kill_action_aura": 1,
