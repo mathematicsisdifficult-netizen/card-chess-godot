@@ -1,0 +1,12 @@
+# Godot generated editor/import cache
+.godot/
+
+# Internal agent configuration
+.agent/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
