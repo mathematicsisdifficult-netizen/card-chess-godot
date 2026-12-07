@@ -24,6 +24,7 @@ func _initialize() -> void:
 	_test_surrender_rule()
 	_test_slaughter_orc_mechanics()
 	_test_treelord_elf_mechanics()
+	_test_treelord_elf_rework()
 	_test_rail_dwarf_mechanics()
 
 	print("Card Chess Rules Test Summary: %d passed, %d failed" % [passed, failed])
@@ -505,3 +506,176 @@ func _test_rail_dwarf_mechanics() -> void:
 	eng.execute_active(820, "depot_revive", Vector2i(2, 2), Vector2i(-1, -1), 821)
 	_assert(eng.get_unit_at(2, 0) == gy_t1, "Depot revive summons specifically chosen graveyard train (not just latest)")
 	_assert(not eng.graveyard[1].has(gy_t1) and eng.graveyard[1].has(gy_t2), "Chosen train removed from graveyard while other train remains")
+
+
+func _test_treelord_elf_rework() -> void:
+	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
+	var eng := GameEngine.new()
+	eng.start_new_game("treelord_elf", "slaughter_orc")
+	eng.phase = GameEngine.Phase.PLAY
+
+	# 0) 삭제된 마법 카드 미존재 및 신규 마법 카드 존재 확인
+	_assert(db.create_card_instance("elf_overgrowth", 900, 1) == null, "Deleted elf_overgrowth is removed from DB")
+	_assert(db.create_card_instance("elf_tree_sacrifice", 901, 1) == null, "Deleted elf_tree_sacrifice is removed from DB")
+	var thunder: CardData = db.create_card_instance("elf_thunder", 902, 1)
+	var solar_wind: CardData = db.create_card_instance("elf_solar_wind", 903, 1)
+	_assert(thunder != null and thunder.name == "천둥", "elf_thunder exists in DB")
+	_assert(solar_wind != null and solar_wind.name == "태양풍", "elf_solar_wind exists in DB")
+
+	# 1) 바람의 사제: 사거리(8방) 내 바람 정령 소환 (바람 사원 불필요, 당턴 이동 불가, 행동력 1 소모)
+	var wp: CardData = db.create_card_instance("elf_wind_priest", 910, 1)
+	eng._grant_basic_actions(wp)
+	eng.set_card_at(2, 2, wp)
+	var wp_targets := eng.get_active_targets(910, "priest_spirit_summon", 1)
+	_assert(wp_targets.has(Vector2i(1, 1)) and wp_targets.has(Vector2i(3, 3)), "Wind Priest can summon spirit in 8-dir range without Wind Temple")
+	eng.execute_active(910, "priest_spirit_summon", Vector2i(1, 1))
+	var spirit := eng.get_unit_at(1, 1)
+	_assert(spirit != null and spirit.name == "바람 정령", "Wind Priest summons Wind Spirit at (1,1)")
+	_assert(spirit.move_chances == 0 and eng.get_valid_moves(spirit.id).is_empty(), "Summoned Wind Spirit cannot move on the same turn")
+	_assert(wp.move_chances == 0 and wp.attack_chances == 0 and wp.active_used_this_turn, "Wind Priest consumes 1 full action and 1/turn")
+
+	# 2) 숲의 사제: 8방 빈 칸에 나무(씨앗) 소환 (행동력 1 소모)
+	var fp: CardData = db.create_card_instance("elf_forest_priest", 911, 1)
+	eng._grant_basic_actions(fp)
+	eng.set_card_at(3, 2, fp)
+	eng.execute_active(911, "priest_plant_seed", Vector2i(3, 3))
+	var seed_tree := eng.get_building_at(3, 3)
+	_assert(seed_tree != null and seed_tree.is_tree() and int(seed_tree.meta.get("tree_stage", 0)) == 1, "Forest Priest plants seed tree in 8-dir empty cell")
+	_assert(fp.move_chances == 0 and fp.attack_chances == 0, "Forest Priest consumes 1 full action")
+
+	# 3) 태양의 사제: 태양 펄스 (4방 적 1 마법피해, 손상된 아군 1 회복, ATK 무관 고정, 행동력 1)
+	var sp: CardData = db.create_card_instance("elf_sun_priest", 912, 1)
+	sp.atk = 5 # ATK를 올려도 고정 피해/회복 1이어야 함
+	eng._grant_basic_actions(sp)
+	eng.set_card_at(2, 1, sp)
+	var enemy_u: CardData = db.create_card_instance("orc_double_blade", 913, 2)
+	enemy_u.defense = 2
+	eng.set_card_at(1, 1, enemy_u) # 북쪽(4방) 적 유닛
+	var enemy_b_w: CardData = db.create_card_instance("orc_wolf_butcher", 9140, 2)
+	eng.set_card_at(2, 0, enemy_b_w) # 서쪽(4방) 적 건물
+	var ally_b_s: CardData = db.create_card_instance("elf_wind_temple", 9141, 1)
+	ally_b_s.hp = 2
+	eng.set_card_at(3, 1, ally_b_s) # 남쪽(4방) 손상된 아군 건물
+	var enemy_diag: CardData = db.create_card_instance("orc_double_blade", 914, 2)
+	eng.set_card_at(1, 0, enemy_diag) # 대각선 적(4방 밖)
+	wp.hp = 1 # 동쪽(2,2) 손상된 아군 유닛
+	eng.execute_active(912, "priest_sun_pulse")
+	_assert(enemy_u.hp == 2 and enemy_u.defense == 2, "Sun Pulse deals fixed 1 magic damage to north enemy unit (ignores DEF, ignores ATK)")
+	_assert(enemy_b_w.hp == enemy_b_w.max_hp - 1, "Sun Pulse deals fixed 1 magic damage to west enemy building")
+	_assert(enemy_diag.hp == 3, "Sun Pulse does NOT hit diagonal enemies")
+	_assert(wp.hp == 2, "Sun Pulse heals east damaged ally unit by fixed 1")
+	_assert(ally_b_s.hp == 3, "Sun Pulse heals south damaged ally building by fixed 1")
+
+	# 3-B) 바람 정령 액티브: 자신을 제물로 인접(8방) 적에게 자신의 현재 체력만큼 마법 피해
+	var ws_eng := GameEngine.new()
+	ws_eng.start_new_game("treelord_elf", "slaughter_orc")
+	ws_eng.phase = GameEngine.Phase.PLAY
+	var ws_ft: CardData = db.create_card_instance("elf_forest_temple", 940, 1)
+	ws_eng.set_card_at(3, 0, ws_ft) # 숲의 사원이 있어도 제물 소비이므로 귀환 미연쇄 확인
+	var ws := CardData.create_wind_spirit(941, 1) # 0/2/0
+	ws_eng.set_card_at(2, 2, ws)
+	var ws_enemy: CardData = db.create_card_instance("orc_double_blade", 942, 2)
+	ws_enemy.defense = 3
+	ws_eng.set_card_at(1, 1, ws_enemy) # 대각선(8방) 적
+	var ws_specs := ws_eng.get_active_specs(941)
+	var has_spirit_sac := false
+	for sp_item in ws_specs:
+		if str(sp_item["id"]) == "spirit_sacrifice":
+			has_spirit_sac = true
+	_assert(has_spirit_sac, "Wind Spirit exposes spirit_sacrifice active when enemy in 8-dir")
+	ws_eng.execute_active(941, "spirit_sacrifice", Vector2i(1, 1))
+	_assert(ws_eng.get_unit_at(2, 2) == null and ws_eng.get_building_at(2, 2) == null, "Wind Spirit sacrifices itself as tribute (no return chain)")
+	_assert(ws_enemy.hp == 1 and ws_enemy.defense == 3, "Wind Spirit sacrifice deals current HP (2) as magic damage ignoring DEF")
+
+	# 4) 바람 사원: 패시브 모든 아군 유닛 기동+1(비중첩 최대 1) + 액티브 지정한 아군 유닛 추가 이동+1 (공격력 기회 미증가)
+	var wt_eng := GameEngine.new()
+	wt_eng.start_new_game("treelord_elf", "slaughter_orc")
+	wt_eng.phase = GameEngine.Phase.PLAY
+	var wt: CardData = db.create_card_instance("elf_wind_temple", 915, 1)
+	var wt2: CardData = db.create_card_instance("elf_wind_temple", 9150, 1)
+	wt_eng.set_card_at(3, 0, wt)
+	wt_eng.set_card_at(3, 3, wt2) # 바람 사원 2장 배치해도 기동+1 비중첩
+	var mover: CardData = db.create_card_instance("elf_sun_priest", 916, 1)
+	wt_eng._grant_basic_actions(mover)
+	wt_eng.set_card_at(2, 1, mover)
+	wt_eng.move_piece(916, 3, 1) # 직교(4방) 1회 이동
+	_assert(mover.temp_atk == 1, "Wind Temple grants momentum +1 max (non-stacking even with 2 Wind Temples)")
+	var atk_chances_before := mover.attack_chances
+	wt_eng.execute_active(915, "temple_extra_move", Vector2i(3, 1))
+	_assert(mover.move_chances == 1 and mover.attack_chances == atk_chances_before, "Wind Temple active grants +1 move_chances ONLY (not attack_chances)")
+	wt_eng.move_piece(916, 2, 1) # 같은 턴 2회 이동해도 바람 사원 기동+1은 최대 1 유지
+	_assert(mover.temp_atk == 1, "Wind Temple momentum +1 does NOT stack above 1 on multiple moves in same turn")
+	wt_eng.move_piece(916, 3, 1) # (유지용 원위치 불필요, 2,1에서 계속 진행)
+	wt_eng.clear_slot(2, 1, mover)
+	wt_eng.set_card_at(3, 1, mover)
+
+	# 5) 숲의 사원: 패시브 모든 아군 유닛 귀환 + 액티브 적 카드 귀환 부여(무비용, 중복 불가, 파괴 시 빈 칸이면 아군 씨앗 소환)
+	var ft: CardData = db.create_card_instance("elf_forest_temple", 917, 1)
+	wt_eng.set_card_at(3, 2, ft)
+	# 아군 유닛(mover at 3,1)이 파괴되면 숲의 사원 패시브로 씨앗 나무 소환
+	wt_eng._apply_damage(mover, 10, 3, 1, true, null, false)
+	var ret_tree := wt_eng.get_building_at(3, 1)
+	_assert(ret_tree != null and ret_tree.is_tree() and ret_tree.owner == 1, "Forest Temple passive grants return to all ally units")
+	# 적 카드(ft_enemy at 1,1)에 귀환 부여 -> 중복 불가 확인 -> 파괴 시 아군 나무(씨앗) 소환
+	var ft_enemy: CardData = db.create_card_instance("orc_double_blade", 919, 2)
+	wt_eng.set_card_at(1, 1, ft_enemy)
+	wt_eng.execute_active(917, "temple_enemy_return_grant", Vector2i(1, 1))
+	_assert(int(ft_enemy.meta.get("return_for_owner", 0)) == 1, "Forest Temple marks enemy card with return_for_owner")
+	var ft2: CardData = db.create_card_instance("elf_forest_temple", 918, 1)
+	wt_eng.set_card_at(0, 3, ft2)
+	_assert(not wt_eng.get_active_targets(918, "temple_enemy_return_grant", 1).has(Vector2i(1, 1)), "Forest Temple enemy return grant cannot be duplicated")
+	wt_eng._apply_damage(ft_enemy, 10, 1, 1, true, null, false)
+	var enemy_ret_tree := wt_eng.get_building_at(1, 1)
+	_assert(enemy_ret_tree != null and enemy_ret_tree.is_tree() and enemy_ret_tree.owner == 1, "Marked enemy destroyed on empty cell summons ally seed tree")
+
+	# 6) 천둥: 적 유닛/건물 마법피해 2 (방어력 무시)
+	var sp_eng := GameEngine.new()
+	sp_eng.start_new_game("treelord_elf", "slaughter_orc")
+	sp_eng.phase = GameEngine.Phase.PLAY
+	var th_target: CardData = db.create_card_instance("orc_double_blade", 920, 2)
+	th_target.defense = 3
+	sp_eng.set_card_at(1, 0, th_target)
+	sp_eng.hands[1].append(thunder)
+	sp_eng.play_card(1, 902, 1, 0)
+	_assert(th_target.hp == 1 and th_target.defense == 3, "Thunder deals 2 magic damage ignoring defense")
+
+	# 7) 태양풍: 필드 위 모든 유닛 대상(건물 제외), 아군 +1 치유 / 적군 -1 마법피해
+	var sw_bldg: CardData = db.create_card_instance("elf_wind_temple", 921, 1)
+	sw_bldg.hp = 2 # 건물(태양풍 미적용)
+	sp_eng.set_card_at(3, 0, sw_bldg)
+	var sw_ally: CardData = db.create_card_instance("elf_wind_priest", 922, 1)
+	sw_ally.hp = 1 # 아군 유닛 -> 2로 치유
+	sp_eng.set_card_at(2, 2, sw_ally)
+	sp_eng.hands[1].append(solar_wind)
+	sp_eng.play_card(1, 903, 0, 0)
+	_assert(sw_ally.hp == 2, "Solar Wind heals ally unit by 1")
+	_assert(sw_bldg.hp == 2, "Solar Wind does NOT heal buildings")
+	_assert(sp_eng.get_unit_at(1, 0) == null, "Solar Wind deals 1 magic damage killing 1-HP enemy unit")
+
+	# 7-B) 태양풍 발동 제한: 적 유닛이 없고 아군 유닛이 모두 최대 체력이면 발동 불가
+	sw_ally.hp = sw_ally.max_hp
+	var solar_wind2: CardData = db.create_card_instance("elf_solar_wind", 904, 1)
+	_assert(sp_eng.get_valid_play_cells(1, solar_wind2).is_empty(), "Solar Wind cannot be cast when no enemy units and all ally units are at max HP")
+
+	# 8) 태양 사원: 내 턴 시작 시 행/열 지정 광선 (적 1 피해, 아군 1 회복, 공존 시 건물·유닛 각각 적용)
+	var st_eng := GameEngine.new()
+	st_eng.start_new_game("treelord_elf", "slaughter_orc")
+	st_eng.phase = GameEngine.Phase.PLAY
+	var sun_t: CardData = db.create_card_instance("elf_sun_temple", 950, 1)
+	var ally_u_co: CardData = db.create_card_instance("elf_sun_priest", 951, 1)
+	sun_t.hp = 2
+	ally_u_co.hp = 1
+	st_eng.set_card_at(2, 0, sun_t)
+	st_eng.set_card_at(2, 0, ally_u_co) # 공존!
+	var en_b: CardData = db.create_card_instance("elf_wind_temple", 952, 2)
+	var en_u: CardData = db.create_card_instance("elf_wind_priest", 953, 2)
+	st_eng.set_card_at(2, 3, en_b)
+	st_eng.set_card_at(2, 3, en_u) # 적 공존!
+	st_eng.end_turn() # Turn 2 (P2)
+	_assert(not st_eng.has_pending_turn_start_beams(), "Sun Temple does NOT trigger on opponent turn")
+	st_eng.end_turn() # Turn 3 (P1)
+	_assert(st_eng.has_pending_turn_start_beams(), "Sun Temple triggers pending beam at owner turn start")
+	st_eng.resolve_sun_temple_beam("row", 2)
+	_assert(not st_eng.has_pending_turn_start_beams(), "Pending beam cleared after resolution")
+	_assert(sun_t.hp == 3 and ally_u_co.hp == 2, "Sun Temple beam heals BOTH coexisting ally building and unit by 1")
+	_assert(en_b.hp == 3 and en_u.hp == 2, "Sun Temple beam damages BOTH coexisting enemy building and unit by 1")

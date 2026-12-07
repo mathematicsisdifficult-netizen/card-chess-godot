@@ -10,10 +10,9 @@
       "defense": 0,
       "behavior": "mage",
       "building_type": "",
-      "effect_text": "마법사 · 귀환부여",
+      "effect_text": "씨앗 심기(8방 빈 칸)",
       "meta": {
-        "return_on_kill": true,
-        "priest_return_grant": { "range": 1, "label": "귀환 부여" }
+        "priest_plant_seed": { "label": "씨앗 심기" }
       },
       "art_path": "res://assets/cards/elf_warrior.png",
       "collectible": true
@@ -27,8 +26,10 @@
       "defense": 0,
       "behavior": "mage",
       "building_type": "",
-      "effect_text": "마법사 · 액티브:회복+1",
-      "meta": { "priest_heal": { "value": 1, "label": "회복 +1" } },
+      "effect_text": "태양 펄스(4방 ±1)",
+      "meta": {
+        "priest_sun_pulse": { "damage": 1, "heal": 1, "label": "태양 펄스" }
+      },
       "art_path": "res://assets/cards/elf_mage.png",
       "collectible": true
     },
@@ -41,8 +42,10 @@
       "defense": 0,
       "behavior": "mage",
       "building_type": "",
-      "effect_text": "마법사 · 정령소환",
-      "meta": { "priest_spirit_summon": { "building": "바람 사원", "label": "바람 정령 소환" } },
+      "effect_text": "정령 소환(8방)",
+      "meta": {
+        "priest_spirit_summon": { "label": "정령 소환" }
+      },
       "art_path": "res://assets/cards/elf_archer.png",
       "collectible": true
     },
@@ -55,11 +58,11 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 수용 · 고목성장",
+      "effect_text": "수용 · 턴시작 광선(행/열 ±1)",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
-        "temple_growth": { "label": "고목 성장" }
+        "sun_temple_beam": { "damage": 1, "heal": 1 }
       },
       "art_path": "res://assets/cards/elf_fortress.png",
       "collectible": true
@@ -73,11 +76,12 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 수용 · 나무소환",
+      "effect_text": "수용 · 아군귀환 · 적귀환부여",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
-        "temple_summon": { "label": "나무 소환" }
+        "forest_temple_return_aura": true,
+        "temple_enemy_return_grant": { "label": "귀환 부여" }
       },
       "art_path": "res://assets/cards/elf_fortress.png",
       "collectible": true
@@ -91,11 +95,12 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 수용 · 추가행동력",
+      "effect_text": "수용 · 기동+1 · 추가이동+1",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
-        "temple_extra_action": { "value": 1, "label": "추가행동력 +1" }
+        "wind_temple_momentum_aura": 1,
+        "temple_extra_move": { "value": 1, "label": "추가 이동 +1" }
       },
       "art_path": "res://assets/cards/elf_fortress.png",
       "collectible": true
@@ -115,31 +120,31 @@
       "collectible": true
     },
     {
-      "card_id": "elf_overgrowth",
-      "name": "과속성장",
+      "card_id": "elf_thunder",
+      "name": "천둥",
       "category": "magic",
       "atk": 0,
       "hp": 0,
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "아군 나무 즉시 고목화",
-      "meta": { "magic_type": "normal", "spell_kind": "rapid_growth" },
-      "art_path": "res://assets/cards/elf_heal_spell.png",
+      "effect_text": "적 유닛·건물 마법피해 2",
+      "meta": { "magic_type": "normal", "spell_kind": "damage", "value": 2 },
+      "art_path": "res://assets/cards/elf_rider.png",
       "collectible": true
     },
     {
-      "card_id": "elf_tree_sacrifice",
-      "name": "나무의 희생",
+      "card_id": "elf_solar_wind",
+      "name": "태양풍",
       "category": "magic",
       "atk": 0,
       "hp": 0,
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "제물(아군 나무)→아군 스탯부여",
-      "meta": { "magic_type": "normal", "spell_kind": "tree_sacrifice", "two_step": true },
-      "art_path": "res://assets/cards/elf_rider.png",
+      "effect_text": "모든 유닛 아군+1 · 적-1",
+      "meta": { "magic_type": "normal", "spell_kind": "solar_wind", "damage": 1, "heal": 1 },
+      "art_path": "res://assets/cards/elf_heal_spell.png",
       "collectible": true
     },
     {

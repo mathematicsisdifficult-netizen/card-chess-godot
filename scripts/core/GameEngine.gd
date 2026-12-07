@@ -32,6 +32,7 @@ var is_game_over: bool = false
 var exhaustion_final_turn: bool = false
 var slaughter_used_this_turn := {1: false, 2: false}
 var hero_promoted := {1: false, 2: false}
+var pending_turn_start_beams: Array[int] = [] # 턴 시작 태양 사원 광선 발사 대기 카드 ID 목록
 
 var races := {1: "slaughter_orc", 2: "treelord_elf"}
 var decks := {}
@@ -63,6 +64,7 @@ func clone_state() -> GameEngine:
 	copy.exhaustion_final_turn = exhaustion_final_turn
 	copy.slaughter_used_this_turn = slaughter_used_this_turn.duplicate()
 	copy.hero_promoted = hero_promoted.duplicate()
+	copy.pending_turn_start_beams = pending_turn_start_beams.duplicate()
 	copy.races = races.duplicate()
 	copy._next_id_ref = [_next_id_ref[0]]
 
@@ -120,6 +122,7 @@ func start_new_game_with_decks(
 	exhaustion_final_turn = false
 	slaughter_used_this_turn = {1: false, 2: false}
 	hero_promoted = {1: false, 2: false}
+	pending_turn_start_beams.clear()
 	races = {1: p1_race, 2: p2_race}
 
 	grid.clear()
@@ -251,6 +254,87 @@ func get_effective_speed(card: CardData, _r: int, _c: int) -> int:
 		if _has_ally_card_with_meta(card.owner, "fuel_speed_aura"):
 			total += 1
 	return maxi(0, total)
+
+
+## 유닛의 유효 기동(+n) 계산 (카드 자체 momentum + 필드 아군 바람 사원 오라 최대 +1)
+func get_effective_momentum(card: CardData) -> int:
+	if card == null or card.category != CardData.Category.UNIT:
+		return 0
+	var total: int = int(card.meta.get("momentum", 0))
+	if _has_ally_card_with_meta(card.owner, "wind_temple_momentum_aura"):
+		total += 1
+	return maxi(0, total)
+
+
+func has_pending_turn_start_beams() -> bool:
+	return not pending_turn_start_beams.is_empty()
+
+
+func get_pending_beam_card_id() -> int:
+	return pending_turn_start_beams[0] if not pending_turn_start_beams.is_empty() else -1
+
+
+## 태양 사원 턴 시작 광선 실행 (axis: "row" | "col", index: 0~3)
+func resolve_sun_temple_beam(axis: String, index: int) -> Array[GameEvent]:
+	var events: Array[GameEvent] = []
+	if is_game_over or pending_turn_start_beams.is_empty():
+		return events
+	if axis != "row" and axis != "col":
+		return events
+	var max_idx: int = ROWS if axis == "row" else COLS
+	if index < 0 or index >= max_idx:
+		return events
+
+	var beam_card_id: int = pending_turn_start_beams.pop_front()
+	var found := find_card_on_board(beam_card_id)
+	if found.is_empty():
+		return events
+	var beam_card: CardData = found["card"]
+	var caster_owner: int = beam_card.owner
+	var beam_meta: Dictionary = beam_card.meta.get("sun_temple_beam", {})
+	var dmg_val: int = int(beam_meta.get("damage", 1))
+	var heal_val: int = int(beam_meta.get("heal", 1))
+
+	var target_r: int = index if axis == "row" else 0
+	var target_c: int = 0 if axis == "row" else index
+	events.append(GameEvent.make(GameEvent.Type.SPELL_CAST, {
+		"player": caster_owner,
+		"card": beam_card,
+		"target_r": target_r,
+		"target_c": target_c,
+		"from_r": int(found["r"]),
+		"from_c": int(found["c"]),
+		"spell_kind": "sun_temple_beam",
+		"fx_tag": "sun_temple_beam",
+		"axis": axis,
+		"index": index,
+	}))
+
+	var line_cells: Array[Vector2i] = []
+	if axis == "row":
+		for c in COLS:
+			line_cells.append(Vector2i(index, c))
+	else:
+		for r in ROWS:
+			line_cells.append(Vector2i(r, index))
+
+	for pt in line_cells:
+		var cards_here := get_cards_at(pt.x, pt.y)
+		for t in cards_here:
+			if get_building_at(pt.x, pt.y) != t and get_unit_at(pt.x, pt.y) != t:
+				continue
+			if t.owner != caster_owner:
+				events.append_array(_apply_damage(t, dmg_val, pt.x, pt.y, true, beam_card, false))
+			elif t.hp < t.max_hp:
+				var before_hp := t.hp
+				t.hp = mini(t.max_hp, t.hp + heal_val)
+				events.append(GameEvent.make(GameEvent.Type.HEAL, {
+					"card": t, "amount": t.hp - before_hp, "r": pt.x, "c": pt.y, "hp_after": t.hp, "emerald_wave": true,
+				}))
+
+	_sync_hero_auras()
+	events.append_array(_check_capture_victory())
+	return events
 
 
 func get_cell_owner(r: int, c: int) -> int:
@@ -394,7 +478,7 @@ func _sync_hero_auras() -> void:
 ## 드로우 단계
 func draw_card(player: int, category: CardData.Category) -> Array[GameEvent]:
 	var events: Array[GameEvent] = []
-	if is_game_over or player != current_player or phase != Phase.DRAW:
+	if is_game_over or player != current_player or phase != Phase.DRAW or has_pending_turn_start_beams():
 		return events
 
 	var card := _pop_deck(player, category)
@@ -438,7 +522,7 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 		return events
 
 	var kind: String = str(card.meta.get("spell_kind", "damage"))
-	if card.category == CardData.Category.MAGIC and kind in ["slaughter_grant", "tree_sacrifice", "head_on_collision"]:
+	if card.category == CardData.Category.MAGIC and kind in ["slaughter_grant", "head_on_collision"]:
 		var valid2 := get_valid_second_targets(player, card, target_r, target_c)
 		if not valid2.has(Vector2i(second_r, second_c)):
 			return events
@@ -585,13 +669,21 @@ func move_piece(card_id: int, to_r: int, to_c: int) -> Array[GameEvent]:
 			move_payload["host_tree_id"] = host_at.id
 	events.append(GameEvent.make(GameEvent.Type.MOVE, move_payload))
 
-	# 기동(+n) (momentum): 유닛이 스스로 일반 이동 성공 시 임시 공격력 +n (턴 종료 소멸, 중첩 가능)
-	var mom: int = int(card.meta.get("momentum", 0))
-	if card.category == CardData.Category.UNIT and mom > 0:
-		card.temp_atk += mom
-		events.append(GameEvent.make(GameEvent.Type.BUFF, {
-			"card": card, "stat": "atk", "amount": mom, "r": to_r, "c": to_c,
-		}))
+	# 기동(+n) (momentum): 유닛이 스스로 일반 이동 성공 시 임시 공격력 +n (턴 종료 소멸)
+	# - 카드 고유 기동: 이동마다 적용
+	# - 바람 사원 오라 기동(+1): 비중첩, 턴당 최대 +1만 적용
+	if card.category == CardData.Category.UNIT:
+		var base_mom: int = int(card.meta.get("momentum", 0))
+		var wind_mom: int = 0
+		if _has_ally_card_with_meta(card.owner, "wind_temple_momentum_aura") and int(card.meta.get("wind_momentum_turn", 0)) != turn_number:
+			wind_mom = 1
+			card.meta["wind_momentum_turn"] = turn_number
+		var mom: int = base_mom + wind_mom
+		if mom > 0:
+			card.temp_atk += mom
+			events.append(GameEvent.make(GameEvent.Type.BUFF, {
+				"card": card, "stat": "atk", "amount": mom, "r": to_r, "c": to_c,
+			}))
 
 	events.append_array(_check_capture_victory())
 	return events
@@ -1026,12 +1118,15 @@ func end_turn() -> Array[GameEvent]:
 				b.set_tree_stage(next_stage)
 				events.append(GameEvent.make(GameEvent.Type.GROW, {"card": b, "stage": next_stage, "r": r, "c": c}))
 
-	# 새 턴 소유자 기물 기본행동력 지급
+	# 새 턴 소유자 기물 기본행동력 지급 + 태양 사원 턴 시작 광선 대기열 수집
+	pending_turn_start_beams.clear()
 	for r in ROWS:
 		for c in COLS:
 			for card in get_cards_at(r, c):
 				if card.owner == current_player:
 					_grant_basic_actions(card)
+					if card.meta.has("sun_temple_beam"):
+						pending_turn_start_beams.append(card.id)
 
 	phase = Phase.PLAY if get_player_total_deck_count(current_player) == 0 else Phase.DRAW
 	events.append(GameEvent.make(GameEvent.Type.TURN_START, {"player": current_player, "turn": turn_number}))

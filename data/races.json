@@ -42,8 +42,8 @@
         { "card_id": "elf_forest_temple", "count": 2 },
         { "card_id": "elf_wind_temple", "count": 2 },
         { "card_id": "elf_greening", "count": 2 },
-        { "card_id": "elf_overgrowth", "count": 2 },
-        { "card_id": "elf_tree_sacrifice", "count": 2 }
+        { "card_id": "elf_thunder", "count": 2 },
+        { "card_id": "elf_solar_wind", "count": 2 }
       ]
     },
     {

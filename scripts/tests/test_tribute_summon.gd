@@ -91,18 +91,19 @@ func _test_active_promote_beats_same_owner_return() -> void:
 
 
 func _test_butcher_vs_return_on_kill_turn_owner() -> void:
-	# 엘프 턴(P1): 숲의 사제(return_on_kill)가 오크 푸줏간이 있는 오크 유닛을 처치 -> 턴 소유자(P1) 귀환 승리
+	# 엘프 턴(P1): 숲의 사원 귀환 부여를 받은 오크 유닛이 오크 푸줏간과 함께 파괴 -> 턴 소유자(P1) 귀환 승리
 	var eng := _make_engine("treelord_elf", "slaughter_orc")
 	eng.current_player = 1
-	var forest_priest := CardDatabase.create_card_instance("elf_forest_priest", eng._alloc_id(), 1)
+	var forest_temple := CardDatabase.create_card_instance("elf_forest_temple", eng._alloc_id(), 1)
 	var orc_unit := CardDatabase.create_card_instance("orc_double_blade", eng._alloc_id(), 2)
 	var butcher := CardDatabase.create_card_instance("orc_orc_butcher", eng._alloc_id(), 2)
-	eng.set_card_at(2, 1, forest_priest)
+	eng.set_card_at(3, 1, forest_temple)
 	eng.set_card_at(1, 1, orc_unit)
 	eng.set_card_at(0, 3, butcher)
-	eng._apply_damage(orc_unit, 10, 1, 1, true, forest_priest, true)
+	eng.execute_active(forest_temple.id, "temple_enemy_return_grant", Vector2i(1, 1))
+	eng._apply_damage(orc_unit, 10, 1, 1, true, forest_temple, true)
 	var b := eng.get_building_at(1, 1)
-	_assert(b != null and b.is_tree() and b.owner == 1, "엘프 턴: return_on_kill vs 오크 푸줏간 경합 시 턴 소유자(엘프) 나무 소환")
+	_assert(b != null and b.is_tree() and b.owner == 1, "엘프 턴: 숲의 사원 귀환 부여 vs 오크 푸줏간 경합 시 턴 소유자(엘프) 나무 소환")
 
 
 func _test_pure_tribute_does_not_chain_return() -> void:

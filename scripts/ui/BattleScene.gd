@@ -43,6 +43,7 @@ var _active_box: VBoxContainer
 # 드로우 턴 전용 오버레이 & 카드 뭉치 3종
 var _draw_overlay: ColorRect
 var _draw_piles := {} # { CardData.Category: { "root": Control, "count_lbl": Label, "panel": PanelContainer } }
+var _beam_picker_panel: PanelContainer # 태양 사원 턴 시작 광선 행/열 선택 패널
 
 # 오버레이 / 모달 / 배너 전담 컨트롤러 (BattleOverlayController)
 var _overlays: Node
@@ -127,6 +128,8 @@ func _start_match() -> void:
 		_overlays.hide_match_modals()
 	if _draw_overlay != null:
 		_draw_overlay.visible = false
+	if _beam_picker_panel != null:
+		_beam_picker_panel.visible = false
 
 	var events: Array[GameEvent] = []
 	if _match_mode == "tutorial":
@@ -332,6 +335,7 @@ func _build_battlefield_ui() -> void:
 	add_child(vfx_mgr)
 
 	_build_race_select_modal()
+	_build_beam_picker_ui()
 	var ov_script := load("res://scripts/ui/BattleOverlayController.gd") as GDScript
 	_overlays = ov_script.new()
 	add_child(_overlays)
@@ -734,6 +738,8 @@ func _on_draw_pile_clicked(cat: CardData.Category) -> void:
 		return
 	if _draw_overlay != null:
 		_draw_overlay.visible = false
+	if _beam_picker_panel != null:
+		_beam_picker_panel.visible = false
 	var events := engine.draw_card(ap, cat)
 	event_player.enqueue(events)
 
@@ -967,6 +973,38 @@ func _handle_event(ev: GameEvent) -> void:
 				vfx_mgr.shake_control(_board_frame, 10.0, _dur(0.24))
 				await vfx_mgr.play_hook_execute(from_pos, target_pos, victim_tok, sound_mgr)
 				_push_history("⛓", "%s → 갈고리 처형 (%d,%d)" % [card.name, tr + 1, tc + 1], Color(0.92, 0.16, 0.16))
+			elif fx_tag == "sun_temple_beam":
+				var axis: String = str(ev.payload.get("axis", "row"))
+				var idx: int = int(ev.payload.get("index", 0))
+				var line_lbl := "%d행" % (idx + 1) if axis == "row" else "%d열" % (idx + 1)
+				var start_pos: Vector2 = _tiles[idx][0].get_center_global() if axis == "row" else _tiles[0][idx].get_center_global()
+				var end_pos: Vector2 = _tiles[idx][GameEngine.COLS - 1].get_center_global() if axis == "row" else _tiles[GameEngine.ROWS - 1][idx].get_center_global()
+				sound_mgr.play_sfx("magic_cast", 0.04)
+				_trigger_emerald_wave()
+				FloatingText.spawn(_vfx_layer, (start_pos + end_pos) * 0.5 + Vector2(0, -18), "☀ 광선 (%s)" % line_lbl, Color(1.0, 0.90, 0.42), 24)
+				await vfx_mgr.play_projectile(start_pos, end_pos, Color(1.0, 0.88, 0.36), _dur(0.28))
+				_push_history("☀", "[%s] 태양 사원 광선: %s" % ["P1" if p == 1 else "P2", line_lbl], Color(1.0, 0.86, 0.36))
+			elif fx_tag == "sun_pulse":
+				sound_mgr.play_sfx("magic_cast", 0.05)
+				_trigger_emerald_wave()
+				vfx_mgr.spawn_summon_ring(target_pos, Color(1.0, 0.86, 0.38))
+				for d in GameEngine.DIR_4:
+					var nr: int = tr + d.x
+					var nc: int = tc + d.y
+					if engine.in_bounds(nr, nc):
+						vfx_mgr.spawn_summon_ring(_tiles[nr][nc].get_center_global(), Color(1.0, 0.90, 0.44))
+				FloatingText.spawn(_vfx_layer, target_pos + Vector2(0, -24), "☀ 태양 펄스!", Color(1.0, 0.90, 0.44), 22)
+				await get_tree().create_timer(_dur(0.24)).timeout
+				_push_history("☀", "[%s] %s: 태양 펄스 (상하좌우 4방)" % ["P1" if p == 1 else "P2", card.name], Color(1.0, 0.84, 0.36))
+			elif fx_tag == "spirit_sacrifice":
+				var fr: int = int(ev.payload.get("from_r", tr))
+				var fc: int = int(ev.payload.get("from_c", tc))
+				var from_pos: Vector2 = _tiles[fr][fc].get_center_global()
+				sound_mgr.play_sfx("magic_cast", 0.05)
+				_trigger_emerald_wave()
+				FloatingText.spawn(_vfx_layer, from_pos + Vector2(0, -24), "바람 정령 희생!", Color(0.56, 0.98, 0.82), 22)
+				await vfx_mgr.play_projectile(from_pos, target_pos, Color(0.44, 0.98, 0.78), _dur(0.24))
+				_push_history("💨", "[%s] 바람 정령 희생 → 마법 피해" % ("P1" if p == 1 else "P2"), Color(0.46, 0.94, 0.76))
 			else:
 				var from_pos := Vector2(size.x * 0.5, size.y * 0.85 if p == 1 else size.y * 0.12)
 				sound_mgr.play_sfx("magic_cast", 0.05)
@@ -1100,7 +1138,13 @@ func _handle_event(ev: GameEvent) -> void:
 					label = "노선: %s" % ("세로" if card.track_axis == "vertical" else "가로")
 					text_col = Color(0.56, 0.96, 0.92)
 				"action": label = "행동력 +%d" % amount
+				"move":
+					label = "추가 이동 +%d" % amount
+					text_col = Color(0.54, 0.96, 0.78)
 				"return": label = "귀환 부여!"
+				"enemy_return":
+					label = "귀환 낙인!"
+					text_col = Color(0.46, 0.98, 0.58)
 			var tok: BoardToken = _tokens_by_id.get(card.id)
 			if fx_tag == "dismantle_bite":
 				# 해체: 맹수의 붉은 이빨 물어뜯는 모션 + 숫자가 붉은색으로 번뜩였다 사라짐
@@ -1590,12 +1634,104 @@ func _update_deck_counts() -> void:
 		root.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if cnt > 0 else Control.CURSOR_ARROW
 
 
+func _build_beam_picker_ui() -> void:
+	_beam_picker_panel = PanelContainer.new()
+	_beam_picker_panel.anchor_left = 0.24
+	_beam_picker_panel.anchor_right = 0.76
+	_beam_picker_panel.anchor_top = 0.015
+	_beam_picker_panel.anchor_bottom = 0.015
+	_beam_picker_panel.offset_bottom = 96.0
+	_beam_picker_panel.z_index = 420
+	_beam_picker_panel.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.11, 0.06, 0.96)
+	sb.border_color = Color(1.0, 0.84, 0.32, 0.98)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.set_content_margin_all(10)
+	_beam_picker_panel.add_theme_stylebox_override("panel", sb)
+	add_child(_beam_picker_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	_beam_picker_panel.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "☀ 태양 사원 광선 — 발사할 행 또는 열을 선택하세요 (적 피해 1 / 아군 회복 1)"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.52))
+	vbox.add_child(title)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(btn_row)
+
+	for r in GameEngine.ROWS:
+		var btn := Button.new()
+		btn.text = "%d행" % (r + 1)
+		btn.custom_minimum_size = Vector2(58, 34)
+		btn.modulate = Color(1.0, 0.94, 0.62)
+		var row_idx: int = r
+		btn.mouse_entered.connect(func() -> void: _highlight_beam_preview("row", row_idx))
+		btn.mouse_exited.connect(_clear_beam_preview)
+		btn.pressed.connect(func() -> void: _on_beam_line_selected("row", row_idx))
+		btn_row.add_child(btn)
+
+	var sep := VSeparator.new()
+	btn_row.add_child(sep)
+
+	for c in GameEngine.COLS:
+		var btn := Button.new()
+		btn.text = "%d열" % (c + 1)
+		btn.custom_minimum_size = Vector2(58, 34)
+		btn.modulate = Color(0.84, 0.96, 1.0)
+		var col_idx: int = c
+		btn.mouse_entered.connect(func() -> void: _highlight_beam_preview("col", col_idx))
+		btn.mouse_exited.connect(_clear_beam_preview)
+		btn.pressed.connect(func() -> void: _on_beam_line_selected("col", col_idx))
+		btn_row.add_child(btn)
+
+
+func _highlight_beam_preview(axis: String, index: int) -> void:
+	_clear_beam_preview()
+	if axis == "row":
+		for c in GameEngine.COLS:
+			_tiles[index][c].set_highlight(BoardTile.Highlight.ATTACK)
+	else:
+		for r in GameEngine.ROWS:
+			_tiles[r][index].set_highlight(BoardTile.Highlight.ATTACK)
+
+
+func _clear_beam_preview() -> void:
+	for r in GameEngine.ROWS:
+		for c in GameEngine.COLS:
+			_tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
+
+
+func _on_beam_line_selected(axis: String, index: int) -> void:
+	if not _can_player_interact() or not engine.has_pending_turn_start_beams():
+		return
+	_clear_beam_preview()
+	if _beam_picker_panel != null:
+		_beam_picker_panel.visible = false
+	var evs := engine.resolve_sun_temple_beam(axis, index)
+	if not evs.is_empty():
+		event_player.enqueue(evs)
+	else:
+		_refresh_controls_state()
+
+
 func _refresh_controls_state() -> void:
 	_update_deck_counts()
 	var can_act := _can_player_interact()
-	var is_draw := can_act and engine.phase == GameEngine.Phase.DRAW
-	var is_play := can_act and engine.phase == GameEngine.Phase.PLAY
+	var has_beam := can_act and engine.has_pending_turn_start_beams()
+	var is_draw := can_act and not has_beam and engine.phase == GameEngine.Phase.DRAW
+	var is_play := can_act and not has_beam and engine.phase == GameEngine.Phase.PLAY
 
+	if _beam_picker_panel != null:
+		_beam_picker_panel.visible = has_beam
 	if _draw_overlay != null:
 		_draw_overlay.visible = is_draw
 
@@ -1613,6 +1749,8 @@ func _refresh_controls_state() -> void:
 		_phase_hint_label.text = "게임 종료! (%s)" % res
 	elif event_player.is_playing:
 		_phase_hint_label.text = "전장 연출 재생 중..."
+	elif has_beam:
+		_phase_hint_label.text = "태양 사원 광선: 발사할 행 또는 열을 선택하세요."
 	elif is_draw:
 		_phase_hint_label.text = "드로우 턴: 카드 뭉치 1개를 선택하세요."
 	elif is_play:

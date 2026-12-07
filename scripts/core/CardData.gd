@@ -298,8 +298,8 @@ static func create_wind_spirit(new_id: int, new_owner: int) -> CardData:
 		"treelord_elf",
 		0, 2, 0,
 		"spirit", "",
-		"정령 · 8방이동",
-		{"is_wind_spirit": true},
+		"정령 · 8방 · 제물(현재HP피해)",
+		{"is_wind_spirit": true, "spirit_sacrifice": {"label": "정령 희생"}},
 		"res://assets/cards/elf_heal_spell.png"
 	)
 	s.id = new_id

@@ -206,9 +206,8 @@ func _finish_drag(drop_cell: Vector2i) -> void:
 				if card.category == CardData.Category.MAGIC and bool(card.meta.get("two_step", false)):
 					cancel_drag()
 					var s_kind: String = str(card.meta.get("spell_kind", ""))
-					var step2_hint := "2단계: 스탯을 받을 아군 유닛을 클릭하세요 (우클릭: 취소)" if s_kind == "tree_sacrifice" \
-						else ("2단계: 정면충돌할 같은 노선의 적을 클릭하세요 (우클릭: 취소)" if s_kind == "head_on_collision" \
-						else "2단계: ATK 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)")
+					var step2_hint := "2단계: 정면충돌할 같은 노선의 적을 클릭하세요 (우클릭: 취소)" if s_kind == "head_on_collision" \
+						else "2단계: ATK 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)"
 					_begin_pending_target({
 						"kind": "spell2",
 						"card_id": card.id,
@@ -331,12 +330,8 @@ func _update_spell_preview_badge(card: CardData, hover_cell: Vector2i, is_valid:
 			var u := _battle.engine.get_unit_at(hover_cell.x, hover_cell.y)
 			if u != null:
 				text = "💀 파괴 → 아군 ATK +%d" % u.innate_hp
-		"rapid_growth":
-			text = "🌳 즉시 고목 성장 (3/3/3)"
-		"tree_sacrifice":
-			var b := _battle.engine.get_building_at(hover_cell.x, hover_cell.y)
-			if b != null:
-				text = "🌳 희생 → +%d/+%d/+%d 부여" % [b.innate_atk, b.innate_hp, b.innate_defense]
+		"solar_wind":
+			text = "☀ 필드 모든 유닛: 아군 +1 회복 / 적 -1 피해"
 		"destroy_building":
 			text = "💥 적 건물 즉시 철거"
 		"eviction_order":
@@ -382,14 +377,48 @@ func rebuild_active_buttons() -> void:
 		var aid: String = str(sp["id"])
 		var steps: int = int(sp["steps"])
 		var cid: int = selected_token_id
+		if aid == "priest_sun_pulse":
+			btn.mouse_entered.connect(func() -> void: _highlight_sun_pulse_preview(cid))
+			btn.mouse_exited.connect(_clear_sun_pulse_preview)
 		btn.pressed.connect(func() -> void: on_active_button_pressed(cid, aid, steps))
 		_battle._active_box.add_child(btn)
+
+
+func _highlight_sun_pulse_preview(card_id: int) -> void:
+	if _battle == null or not _pending_target.is_empty():
+		return
+	var found := _battle.engine.find_card_on_board(card_id)
+	if found.is_empty():
+		return
+	var card: CardData = found["card"]
+	var r: int = int(found["r"])
+	var c: int = int(found["c"])
+	for d in GameEngine.DIR_4:
+		var nr: int = r + d.x
+		var nc: int = c + d.y
+		if not _battle.engine.in_bounds(nr, nc):
+			continue
+		var has_enemy := false
+		for t in _battle.engine.get_cards_at(nr, nc):
+			if t.owner != card.owner:
+				has_enemy = true
+				break
+		_battle._tiles[nr][nc].set_highlight(BoardTile.Highlight.ATTACK if has_enemy else BoardTile.Highlight.PLAY_OR_MOVE)
+
+
+func _clear_sun_pulse_preview() -> void:
+	if _battle == null or not _pending_target.is_empty():
+		return
+	for r in GameEngine.ROWS:
+		for c in GameEngine.COLS:
+			_battle._tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
 
 
 func on_active_button_pressed(card_id: int, active_id: String, steps: int) -> void:
 	cancel_drag()
 	cancel_pending_target()
 	if steps == 0:
+		_clear_sun_pulse_preview()
 		var evs := _battle.engine.execute_active(card_id, active_id)
 		selected_token_id = -1
 		rebuild_active_buttons()
@@ -399,17 +428,16 @@ func on_active_button_pressed(card_id: int, active_id: String, steps: int) -> vo
 	var valid1 := _battle.engine.get_active_targets(card_id, active_id, 1)
 	if valid1.is_empty():
 		return
-	var is_atk := active_id == "hook_execute"
+	var is_atk := active_id in ["hook_execute", "temple_enemy_return_grant", "spirit_sacrifice"]
 	var hint := "대상을 클릭하세요 (우클릭: 취소)"
 	match active_id:
 		"hook_execute": hint = "처형할 적 대상을 클릭하세요 (우클릭: 취소)"
 		"dismantle": hint = "1단계: 해체할 아군 고기를 클릭하세요 (우클릭: 취소)"
-		"priest_return_grant": hint = "귀환을 부여할 인접 아군을 클릭하세요 (우클릭: 취소)"
-		"priest_heal": hint = "회복할 부상 아군을 클릭하세요 (우클릭: 취소)"
-		"priest_spirit_summon": hint = "바람 정령을 소환할 바람 사원을 클릭하세요 (우클릭: 취소)"
-		"temple_growth": hint = "고목으로 성장시킬 아군 나무를 클릭하세요 (우클릭: 취소)"
-		"temple_summon": hint = "씨앗 나무를 소환할 빈 칸을 클릭하세요 (우클릭: 취소)"
-		"temple_extra_action": hint = "추가 행동력을 줄 아군 유닛을 클릭하세요 (우클릭: 취소)"
+		"priest_spirit_summon": hint = "바람 정령을 소환할 사거리(8방) 칸을 클릭하세요 (우클릭: 취소)"
+		"priest_plant_seed": hint = "나무(씨앗)를 소환할 8방 빈 칸을 클릭하세요 (우클릭: 취소)"
+		"temple_extra_move": hint = "추가 이동 +1을 줄 아군 유닛을 클릭하세요 (우클릭: 취소)"
+		"temple_enemy_return_grant": hint = "귀환 효과를 부여할 적 카드를 클릭하세요 (우클릭: 취소)"
+		"spirit_sacrifice": hint = "자신을 제물로 현재 체력만큼 마법피해를 줄 인접 적(8방)을 클릭하세요 (우클릭: 취소)"
 		"unboard": hint = "수용 해제할 인접 빈 칸을 클릭하세요 (우클릭: 취소)"
 		"nonstop_ram": hint = "논스톱으로 돌파할 노선 위 빈 칸을 클릭하세요 (우클릭: 취소)"
 		"depot_revive": hint = "1단계: 제물로 사용할 아군 잔해를 클릭하세요 (우클릭: 취소)"

@@ -121,7 +121,7 @@ func _test_tutorial_stage_4_tree_growth() -> void:
 
 	var spell: CardData = eng.hands[1][0]
 	eng.play_card(1, spell.id, 2, 1)
-	_assert(ts.check_objective(eng, 3), "Stage 4 cleared by casting rapid_growth on seed tree")
+	_assert(ts.check_objective(eng, 3), "Stage 4 cleared by casting greening on empty row")
 
 
 func _test_ui_scripts_load() -> void:

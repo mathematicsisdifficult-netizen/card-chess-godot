@@ -35,7 +35,24 @@ static func get_valid_play_cells(engine: GameEngine, player: int, card: CardData
 			return cells
 
 		var kind: String = str(card.meta.get("spell_kind", "damage"))
-		if kind in ["slaughter_grant", "tree_sacrifice"] and get_valid_second_targets(engine, player, card).is_empty():
+		if kind == "slaughter_grant" and get_valid_second_targets(engine, player, card).is_empty():
+			return cells
+		if kind == "solar_wind":
+			var has_effect_target := false
+			for ur in GameEngine.ROWS:
+				for uc in GameEngine.COLS:
+					var u := engine.get_unit_at(ur, uc)
+					if u == null:
+						continue
+					if u.owner != player or u.hp < u.max_hp:
+						has_effect_target = true
+						break
+				if has_effect_target:
+					break
+			if has_effect_target:
+				for sr in GameEngine.ROWS:
+					for sc in GameEngine.COLS:
+						cells.append(Vector2i(sr, sc))
 			return cells
 		for r in GameEngine.ROWS:
 			for c in GameEngine.COLS:
@@ -50,14 +67,6 @@ static func get_valid_play_cells(engine: GameEngine, player: int, card: CardData
 				elif kind in ["destroy_damaged_unit", "slaughter_grant"]:
 					var u := engine.get_unit_at(r, c)
 					if u != null and u.owner != player and u.hp < u.max_hp:
-						cells.append(Vector2i(r, c))
-				elif kind == "rapid_growth":
-					var b := engine.get_building_at(r, c)
-					if b != null and b.owner == player and b.is_tree() and int(b.meta.get("tree_stage", 1)) < 3:
-						cells.append(Vector2i(r, c))
-				elif kind == "tree_sacrifice":
-					var b := engine.get_building_at(r, c)
-					if b != null and b.owner == player and b.is_tree() and engine.get_unit_at(r, c) == null:
 						cells.append(Vector2i(r, c))
 				elif kind == "demolish_building":
 					var b := engine.get_building_at(r, c)
@@ -98,7 +107,7 @@ static func get_valid_second_targets(engine: GameEngine, player: int, card: Card
 	if card == null:
 		return cells
 	var kind: String = str(card.meta.get("spell_kind", ""))
-	if kind in ["slaughter_grant", "tree_sacrifice"]:
+	if kind == "slaughter_grant":
 		for r in GameEngine.ROWS:
 			for c in GameEngine.COLS:
 				var u := engine.get_unit_at(r, c)
@@ -136,7 +145,7 @@ static func get_valid_moves(engine: GameEngine, card_id: int) -> Array[Vector2i]
 	if found.is_empty():
 		return moves
 	var card: CardData = found["card"]
-	if card.owner != engine.current_player or card.move_chances <= 0 or card.unboarded_turn == engine.turn_number:
+	if card.owner != engine.current_player or card.move_chances <= 0 or card.unboarded_turn == engine.turn_number or int(card.meta.get("summon_move_lock_turn", 0)) == engine.turn_number:
 		return moves
 
 	var r: int = found["r"]
@@ -305,12 +314,8 @@ static func explain_cannot_play_card(engine: GameEngine, player: int, card: Card
 				if get_valid_second_targets(engine, player, card).is_empty():
 					return "주의!: 공격력을 부여받을 아군 유닛이 필드에 없어 발동할 수 없습니다."
 				return "주의!: 체력이 깎인(부상 상태) 적 유닛만 대상으로 지정할 수 있습니다."
-			"rapid_growth":
-				return "주의!: 아직 성장 중인 아군 나무(씨앗·묘목)만 지정할 수 있습니다."
-			"tree_sacrifice":
-				if get_valid_second_targets(engine, player, card).is_empty():
-					return "주의!: 스탯을 부여받을 아군 유닛이 필드에 없어 발동할 수 없습니다."
-				return "주의!: 유닛을 수용 중이지 않은 아군 나무만 희생할 수 있습니다."
+			"solar_wind":
+				return "주의!: 적 유닛이 없고 모든 아군 유닛이 최대 체력이면 태양풍을 사용할 수 없습니다."
 			"demolish_building":
 				return "주의!: 적 건물만 철거 대상으로 지정할 수 있습니다."
 			"accelerate_train":
@@ -370,6 +375,8 @@ static func explain_cannot_board_action(engine: GameEngine, card_id: int, target
 		return "주의!: 석상과 요새 건물은 이동할 수 없습니다."
 	if card.unboarded_turn == engine.turn_number:
 		return "주의!: 수용 해제한 유닛은 이번 턴에 이동할 수 없습니다."
+	if int(card.meta.get("summon_move_lock_turn", 0)) == engine.turn_number:
+		return "주의!: 소환된 정령은 소환된 턴에 이동할 수 없습니다."
 	if card.move_chances <= 0:
 		if card.behavior == "archer":
 			return "주의!: 궁수는 한 턴에 이동과 공격 중 하나만 사용할 수 있습니다."

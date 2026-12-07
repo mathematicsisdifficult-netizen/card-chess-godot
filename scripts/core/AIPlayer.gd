@@ -17,6 +17,14 @@ static func run_turn(engine: GameEngine, player: int, difficulty: String = "norm
 	if engine.is_game_over or engine.current_player != player:
 		return events
 
+	# 0. 턴 시작 태양 사원 광선(행/열 지정) 자동 해결
+	while engine.has_pending_turn_start_beams() and not engine.is_game_over and engine.current_player == player:
+		var best_beam := _choose_best_beam(engine, player, difficulty)
+		var beam_evs := engine.resolve_sun_temple_beam(str(best_beam["axis"]), int(best_beam["index"]))
+		if beam_evs.is_empty():
+			break
+		events.append_array(beam_evs)
+
 	# 1. 드로우 페이즈
 	if engine.phase == GameEngine.Phase.DRAW:
 		var draw_cat := choose_draw_category(engine, player, difficulty)
@@ -50,6 +58,27 @@ static func run_turn(engine: GameEngine, player: int, difficulty: String = "norm
 		events.append_array(engine.end_turn())
 
 	return events
+
+
+static func _choose_best_beam(engine: GameEngine, player: int, difficulty: String) -> Dictionary:
+	var options: Array[Dictionary] = []
+	for r in GameEngine.ROWS:
+		options.append({"axis": "row", "index": r})
+	for c in GameEngine.COLS:
+		options.append({"axis": "col", "index": c})
+	if difficulty == "easy":
+		return options[randi() % options.size()]
+
+	var best: Dictionary = options[0]
+	var best_score: float = -1e9
+	for opt in options:
+		var sim := engine.clone_state()
+		sim.resolve_sun_temple_beam(str(opt["axis"]), int(opt["index"]))
+		var sc: float = evaluate_board(sim, player)
+		if sc > best_score:
+			best_score = sc
+			best = opt
+	return best
 
 
 static func choose_draw_category(engine: GameEngine, player: int, difficulty: String) -> int:
@@ -151,7 +180,7 @@ static func collect_candidates(engine: GameEngine, player: int, tried_keys: Dict
 		if valid.is_empty():
 			continue
 		var kind: String = str(card.meta.get("spell_kind", ""))
-		if card.category == CardData.Category.MAGIC and kind in ["slaughter_grant", "tree_sacrifice", "head_on_collision"]:
+		if card.category == CardData.Category.MAGIC and kind in ["slaughter_grant", "head_on_collision"]:
 			for p1 in valid:
 				var valid2 := engine.get_valid_second_targets(player, card, p1.x, p1.y)
 				for p2 in valid2:
@@ -162,6 +191,14 @@ static func collect_candidates(engine: GameEngine, player: int, tried_keys: Dict
 						"kind": "play", "card_id": card.id,
 						"t1": p1, "t2": p2, "key": key,
 					})
+		elif card.category == CardData.Category.MAGIC and kind == "solar_wind":
+			var p1: Vector2i = valid[0]
+			var key := "play|%d|solar_wind" % card.id
+			if not tried_keys.has(key):
+				list.append({
+					"kind": "play", "card_id": card.id,
+					"t1": p1, "t2": Vector2i(-1, -1), "key": key,
+				})
 		else:
 			for p1 in valid:
 				var key := "play|%d|%d,%d" % [card.id, p1.x, p1.y]

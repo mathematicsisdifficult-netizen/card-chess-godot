@@ -2,47 +2,64 @@ class_name TreelordElfModule
 extends "res://scripts/core/races/RaceModule.gd"
 
 ## 트리로드 엘프 전용 기믹 모듈
-## - 액티브: 사제 3종, 사원 3종, 엔트 소환(ent_summon)
-## - 마법: 과속성장(rapid_growth), 나무의 희생(tree_sacrifice)
+## - 액티브: 바람의 사제(정령 소환), 숲의 사제(씨앗 심기), 태양의 사제(태양 펄스),
+##           바람 사원(추가 이동 +1), 숲의 사원(적 귀환 부여), 엔트로드(엔트 소환)
+## - 패시브: 바람 사원(기동+1 오라), 숲의 사원(아군 유닛 귀환 오라), 태양 사원(턴 시작 광선)
+## - 마법: 녹지화(tree_row), 천둥(damage 2), 태양풍(solar_wind)
 
 
 func get_race_id() -> String:
 	return "treelord_elf"
 
 
+func _has_sun_pulse_target(engine: GameEngine, card: CardData, r: int, c: int) -> bool:
+	for d in GameEngine.DIR_4:
+		var nr: int = r + d.x
+		var nc: int = c + d.y
+		if not engine.in_bounds(nr, nc):
+			continue
+		for t in engine.get_cards_at(nr, nc):
+			if t.owner != card.owner:
+				return true
+			if t.hp < t.max_hp:
+				return true
+	return false
+
+
 func collect_active_specs(
 	engine: GameEngine,
 	card: CardData,
-	_r: int,
-	_c: int,
+	r: int,
+	c: int,
 	has_full_action: bool,
 	specs: Array[Dictionary]
 ) -> void:
-	# 사제 3종 (행동력 1 소모)
-	if card.meta.has("priest_return_grant") and not card.active_used_this_turn and has_full_action:
-		if not engine.get_active_targets(card.id, "priest_return_grant", 1).is_empty():
-			specs.append({"id": "priest_return_grant", "label": "귀환 부여", "steps": 1})
-
-	if card.meta.has("priest_heal") and not card.active_used_this_turn and has_full_action:
-		if not engine.get_active_targets(card.id, "priest_heal", 1).is_empty():
-			specs.append({"id": "priest_heal", "label": "회복 +1", "steps": 1})
-
+	# 사제 3종 (행동력 1 소모, 턴당 1회)
 	if card.meta.has("priest_spirit_summon") and not card.active_used_this_turn and has_full_action:
 		if not engine.get_active_targets(card.id, "priest_spirit_summon", 1).is_empty():
-			specs.append({"id": "priest_spirit_summon", "label": "바람 정령 소환", "steps": 1})
+			specs.append({"id": "priest_spirit_summon", "label": "정령 소환", "steps": 1})
 
-	# 사원 3종 (비용 없음)
-	if card.meta.has("temple_growth") and not card.active_used_this_turn:
-		if not engine.get_active_targets(card.id, "temple_growth", 1).is_empty():
-			specs.append({"id": "temple_growth", "label": "고목 성장", "steps": 1})
+	if card.meta.has("priest_plant_seed") and not card.active_used_this_turn and has_full_action:
+		if not engine.get_active_targets(card.id, "priest_plant_seed", 1).is_empty():
+			specs.append({"id": "priest_plant_seed", "label": "씨앗 심기", "steps": 1})
 
-	if card.meta.has("temple_summon") and not card.active_used_this_turn:
-		if not engine.get_active_targets(card.id, "temple_summon", 1).is_empty():
-			specs.append({"id": "temple_summon", "label": "나무 소환", "steps": 1})
+	if card.meta.has("priest_sun_pulse") and not card.active_used_this_turn and has_full_action:
+		if _has_sun_pulse_target(engine, card, r, c):
+			specs.append({"id": "priest_sun_pulse", "label": "태양 펄스", "steps": 0})
 
-	if card.meta.has("temple_extra_action") and not card.active_used_this_turn:
-		if not engine.get_active_targets(card.id, "temple_extra_action", 1).is_empty():
-			specs.append({"id": "temple_extra_action", "label": "추가행동력 +1", "steps": 1})
+	# 사원 액티브 (무비용, 턴당 1회)
+	if card.meta.has("temple_extra_move") and not card.active_used_this_turn:
+		if not engine.get_active_targets(card.id, "temple_extra_move", 1).is_empty():
+			specs.append({"id": "temple_extra_move", "label": "추가 이동 +1", "steps": 1})
+
+	if card.meta.has("temple_enemy_return_grant") and not card.active_used_this_turn:
+		if not engine.get_active_targets(card.id, "temple_enemy_return_grant", 1).is_empty():
+			specs.append({"id": "temple_enemy_return_grant", "label": "귀환 부여", "steps": 1})
+
+	# 바람 정령: 자신을 제물로 적에게 자신의 현재 체력만큼 마법 피해
+	if (card.meta.has("spirit_sacrifice") or bool(card.meta.get("is_wind_spirit", false))) and not card.active_used_this_turn and card.hp > 0:
+		if not engine.get_active_targets(card.id, "spirit_sacrifice", 1).is_empty():
+			specs.append({"id": "spirit_sacrifice", "label": "정령 희생 (%d피해)" % card.hp, "steps": 1})
 
 	# 엔트로드: 엔트 소환 (행동력 1 소모)
 	if bool(card.meta.get("ent_summon", false)) and not card.active_used_this_turn and has_full_action:
@@ -66,58 +83,50 @@ func get_active_targets(
 ) -> Dictionary:
 	var cells: Array[Vector2i] = []
 	match active_id:
-		"priest_return_grant":
-			for d in GameEngine.DIR_4:
+		"priest_spirit_summon":
+			for d in GameEngine.DIR_8:
 				var nr: int = r + d.x
 				var nc: int = c + d.y
-				if not engine.in_bounds(nr, nc):
+				if not engine.in_bounds(nr, nc) or engine.get_unit_at(nr, nc) != null:
 					continue
-				var t := engine.get_card_at(nr, nc)
-				if t != null and t.owner == card.owner and not bool(t.meta.get("return", false)):
+				var b := engine.get_building_at(nr, nc)
+				if b == null or (b.owner == card.owner and b.allows_unit_coexist()):
 					cells.append(Vector2i(nr, nc))
 			return {"handled": true, "cells": cells}
 
-		"priest_heal":
-			for tr in GameEngine.ROWS:
-				for tc in GameEngine.COLS:
-					var t := engine.get_card_at(tr, tc)
-					if t != null and t.owner == card.owner and t.hp < t.max_hp:
-						cells.append(Vector2i(tr, tc))
+		"priest_plant_seed":
+			for d in GameEngine.DIR_8:
+				var nr: int = r + d.x
+				var nc: int = c + d.y
+				if engine.is_cell_empty(nr, nc):
+					cells.append(Vector2i(nr, nc))
 			return {"handled": true, "cells": cells}
 
-		"priest_spirit_summon":
-			var temples := engine._count_ally_cards_by_name(card.owner, "바람 사원")
-			var spirits := engine._count_ally_cards_by_name(card.owner, "바람 정령")
-			if spirits >= temples:
-				return {"handled": true, "cells": cells}
-			for tr in GameEngine.ROWS:
-				for tc in GameEngine.COLS:
-					var b := engine.get_building_at(tr, tc)
-					if b != null and b.owner == card.owner and b.name == "바람 사원" and engine.get_unit_at(tr, tc) == null:
-						cells.append(Vector2i(tr, tc))
-			return {"handled": true, "cells": cells}
-
-		"temple_growth":
-			for tr in GameEngine.ROWS:
-				for tc in GameEngine.COLS:
-					var b := engine.get_building_at(tr, tc)
-					if b != null and b.owner == card.owner and b.is_tree() and int(b.meta.get("tree_stage", 1)) < 3:
-						cells.append(Vector2i(tr, tc))
-			return {"handled": true, "cells": cells}
-
-		"temple_summon":
-			for tr in GameEngine.ROWS:
-				for tc in GameEngine.COLS:
-					if engine.is_cell_empty(tr, tc):
-						cells.append(Vector2i(tr, tc))
-			return {"handled": true, "cells": cells}
-
-		"temple_extra_action":
+		"temple_extra_move":
 			for tr in GameEngine.ROWS:
 				for tc in GameEngine.COLS:
 					var u := engine.get_unit_at(tr, tc)
 					if u != null and u.owner == card.owner:
 						cells.append(Vector2i(tr, tc))
+			return {"handled": true, "cells": cells}
+
+		"temple_enemy_return_grant":
+			for tr in GameEngine.ROWS:
+				for tc in GameEngine.COLS:
+					var t := engine.get_card_at(tr, tc)
+					if t != null and t.owner != card.owner and int(t.meta.get("return_for_owner", 0)) == 0:
+						cells.append(Vector2i(tr, tc))
+			return {"handled": true, "cells": cells}
+
+		"spirit_sacrifice":
+			for d in GameEngine.DIR_8:
+				var nr: int = r + d.x
+				var nc: int = c + d.y
+				if not engine.in_bounds(nr, nc):
+					continue
+				var t := engine.get_card_at(nr, nc)
+				if t != null and t.owner != card.owner:
+					cells.append(Vector2i(nr, nc))
 			return {"handled": true, "cells": cells}
 
 	return {"handled": false}
@@ -126,8 +135,8 @@ func get_active_targets(
 func execute_active(
 	engine: GameEngine,
 	card: CardData,
-	_r: int,
-	_c: int,
+	r: int,
+	c: int,
 	active_id: String,
 	t1: Vector2i,
 	_t2: Vector2i,
@@ -135,34 +144,6 @@ func execute_active(
 ) -> Dictionary:
 	var events: Array[GameEvent] = []
 	match active_id:
-		"priest_return_grant":
-			if card.active_used_this_turn or card.move_chances < 1 or card.attack_chances < 1 or not engine.get_active_targets(card.id, active_id, 1).has(t1):
-				return {"handled": true, "events": events}
-			var target := engine.get_card_at(t1.x, t1.y)
-			if target == null:
-				return {"handled": true, "events": events}
-			card.active_used_this_turn = true
-			card.move_chances -= 1
-			card.attack_chances -= 1
-			target.meta["return"] = true
-			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": target, "stat": "return", "amount": 1, "r": t1.x, "c": t1.y, "emerald_wave": true}))
-			return {"handled": true, "events": events}
-
-		"priest_heal":
-			if card.active_used_this_turn or card.move_chances < 1 or card.attack_chances < 1 or not engine.get_active_targets(card.id, active_id, 1).has(t1):
-				return {"handled": true, "events": events}
-			var target := engine.get_card_at(t1.x, t1.y)
-			if target == null or target.hp >= target.max_hp:
-				return {"handled": true, "events": events}
-			card.active_used_this_turn = true
-			card.move_chances -= 1
-			card.attack_chances -= 1
-			var val: int = int(card.meta["priest_heal"].get("value", 1))
-			var before_hp := target.hp
-			target.hp = mini(target.max_hp, target.hp + val)
-			events.append(GameEvent.make(GameEvent.Type.HEAL, {"card": target, "amount": target.hp - before_hp, "r": t1.x, "c": t1.y, "hp_after": target.hp, "emerald_wave": true}))
-			return {"handled": true, "events": events}
-
 		"priest_spirit_summon":
 			if card.active_used_this_turn or card.move_chances < 1 or card.attack_chances < 1 or not engine.get_active_targets(card.id, active_id, 1).has(t1):
 				return {"handled": true, "events": events}
@@ -170,43 +151,96 @@ func execute_active(
 			card.move_chances -= 1
 			card.attack_chances -= 1
 			var spirit := CardData.create_wind_spirit(engine._alloc_id(), card.owner)
-			engine._grant_basic_actions(spirit)
+			spirit.summoned_turn = engine.turn_number
+			spirit.move_chances = 0
+			spirit.attack_chances = 0
+			spirit.meta["summon_move_lock_turn"] = engine.turn_number
 			engine.set_card_at(t1.x, t1.y, spirit)
 			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": card.owner, "card": spirit, "r": t1.x, "c": t1.y, "emerald_wave": true}))
 			return {"handled": true, "events": events}
 
-		"temple_growth":
-			if card.active_used_this_turn or not engine.get_active_targets(card.id, active_id, 1).has(t1):
-				return {"handled": true, "events": events}
-			var tree := engine.get_building_at(t1.x, t1.y)
-			if tree == null or not tree.is_tree():
+		"priest_plant_seed":
+			if card.active_used_this_turn or card.move_chances < 1 or card.attack_chances < 1 or not engine.get_active_targets(card.id, active_id, 1).has(t1):
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
-			tree.set_tree_stage(3)
-			events.append(GameEvent.make(GameEvent.Type.GROW, {"card": tree, "stage": 3, "r": t1.x, "c": t1.y, "emerald_wave": true}))
-			return {"handled": true, "events": events}
-
-		"temple_summon":
-			if card.active_used_this_turn or not engine.get_active_targets(card.id, active_id, 1).has(t1):
-				return {"handled": true, "events": events}
-			card.active_used_this_turn = true
+			card.move_chances -= 1
+			card.attack_chances -= 1
 			var tree := CardData.create_plain_tree(engine._alloc_id(), card.owner, 1)
 			engine.set_card_at(t1.x, t1.y, tree)
 			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": card.owner, "card": tree, "r": t1.x, "c": t1.y, "emerald_wave": true}))
 			return {"handled": true, "events": events}
 
-		"temple_extra_action":
+		"priest_sun_pulse":
+			if card.active_used_this_turn or card.move_chances < 1 or card.attack_chances < 1 or not _has_sun_pulse_target(engine, card, r, c):
+				return {"handled": true, "events": events}
+			card.active_used_this_turn = true
+			card.move_chances -= 1
+			card.attack_chances -= 1
+			var pulse_meta: Dictionary = card.meta.get("priest_sun_pulse", {})
+			var dmg_val: int = int(pulse_meta.get("damage", 1))
+			var heal_val: int = int(pulse_meta.get("heal", 1))
+			events.append(GameEvent.make(GameEvent.Type.SPELL_CAST, {
+				"player": card.owner, "card": card, "target_r": r, "target_c": c,
+				"spell_kind": "sun_pulse", "fx_tag": "sun_pulse",
+			}))
+			for d in GameEngine.DIR_4:
+				var nr: int = r + d.x
+				var nc: int = c + d.y
+				if not engine.in_bounds(nr, nc):
+					continue
+				var cards_here := engine.get_cards_at(nr, nc)
+				for t in cards_here:
+					if engine.get_building_at(nr, nc) != t and engine.get_unit_at(nr, nc) != t:
+						continue
+					if t.owner != card.owner:
+						events.append_array(engine._apply_damage(t, dmg_val, nr, nc, true, card, false))
+					elif t.hp < t.max_hp:
+						var before_hp := t.hp
+						t.hp = mini(t.max_hp, t.hp + heal_val)
+						events.append(GameEvent.make(GameEvent.Type.HEAL, {
+							"card": t, "amount": t.hp - before_hp, "r": nr, "c": nc, "hp_after": t.hp, "emerald_wave": true,
+						}))
+			return {"handled": true, "events": events}
+
+		"temple_extra_move":
 			if card.active_used_this_turn or not engine.get_active_targets(card.id, active_id, 1).has(t1):
 				return {"handled": true, "events": events}
 			var u := engine.get_unit_at(t1.x, t1.y)
-			if u == null:
+			if u == null or u.owner != card.owner:
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
-			var val: int = int(card.meta["temple_extra_action"].get("value", 1))
+			var val: int = int(card.meta["temple_extra_move"].get("value", 1))
 			u.move_chances += val
-			if u.behavior != "spirit":
-				u.attack_chances += val
-			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": u, "stat": "action", "amount": val, "r": t1.x, "c": t1.y, "emerald_wave": true}))
+			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": u, "stat": "move", "amount": val, "r": t1.x, "c": t1.y, "emerald_wave": true}))
+			return {"handled": true, "events": events}
+
+		"temple_enemy_return_grant":
+			if card.active_used_this_turn or not engine.get_active_targets(card.id, active_id, 1).has(t1):
+				return {"handled": true, "events": events}
+			var target := engine.get_card_at(t1.x, t1.y)
+			if target == null or target.owner == card.owner or int(target.meta.get("return_for_owner", 0)) != 0:
+				return {"handled": true, "events": events}
+			card.active_used_this_turn = true
+			target.meta["return_for_owner"] = card.owner
+			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": target, "stat": "enemy_return", "amount": 1, "r": t1.x, "c": t1.y, "emerald_wave": true}))
+			return {"handled": true, "events": events}
+
+		"spirit_sacrifice":
+			if card.active_used_this_turn or card.hp <= 0 or not engine.get_active_targets(card.id, active_id, 1).has(t1):
+				return {"handled": true, "events": events}
+			var target := engine.get_card_at(t1.x, t1.y)
+			if target == null or target.owner == card.owner:
+				return {"handled": true, "events": events}
+			var dmg: int = maxi(0, card.hp)
+			var spirit_owner: int = card.owner
+			card.active_used_this_turn = true
+			events.append(GameEvent.make(GameEvent.Type.SPELL_CAST, {
+				"player": spirit_owner, "card": card,
+				"from_r": r, "from_c": c, "target_r": t1.x, "target_c": t1.y,
+				"spell_kind": "damage", "fx_tag": "spirit_sacrifice",
+			}))
+			events.append_array(engine.execute_tribute(card, r, c, spirit_owner))
+			events.append_array(engine._apply_damage(target, dmg, t1.x, t1.y, true, card, false))
 			return {"handled": true, "events": events}
 
 		"ent_summon":
@@ -234,52 +268,39 @@ func execute_active(
 func execute_spell(
 	engine: GameEngine,
 	player: int,
-	_card: CardData,
+	card: CardData,
 	kind: String,
-	target_r: int,
-	target_c: int,
-	second_r: int,
-	second_c: int
+	_target_r: int,
+	_target_c: int,
+	_second_r: int,
+	_second_c: int
 ) -> Dictionary:
 	var events: Array[GameEvent] = []
 	match kind:
-		"rapid_growth":
-			var tree := engine.get_building_at(target_r, target_c)
-			if tree != null and tree.is_tree():
-				tree.set_tree_stage(3)
-				events.append(GameEvent.make(GameEvent.Type.GROW, {
-					"card": tree, "stage": 3, "r": target_r, "c": target_c,
-				}))
-			return {"handled": true, "events": events}
-
-		"tree_sacrifice":
-			var tree := engine.get_building_at(target_r, target_c)
-			var ally := engine.get_unit_at(second_r, second_c)
-			if tree != null and ally != null:
-				var g_atk := tree.innate_atk
-				var g_hp := tree.innate_hp
-				var g_def := tree.innate_defense
-				events.append_array(engine.execute_tribute(tree, target_r, target_c, player))
-				ally.atk += g_atk
-				ally.max_hp += g_hp
-				ally.hp += g_hp
-				ally.defense += g_def
-				ally.max_defense += g_def
-				if g_hp > 0:
-					events.append(GameEvent.make(GameEvent.Type.BUFF, {
-						"card": ally, "stat": "max_hp", "amount": g_hp, "r": second_r, "c": second_c,
-					}))
-				if g_def > 0:
-					events.append(GameEvent.make(GameEvent.Type.BUFF, {
-						"card": ally, "stat": "def", "amount": g_def, "r": second_r, "c": second_c,
-					}))
+		"solar_wind":
+			var dmg_val: int = int(card.meta.get("damage", 1))
+			var heal_val: int = int(card.meta.get("heal", 1))
+			for tr in GameEngine.ROWS:
+				for tc in GameEngine.COLS:
+					var u := engine.get_unit_at(tr, tc)
+					if u == null:
+						continue
+					if u.owner == player:
+						if u.hp < u.max_hp:
+							var before_hp := u.hp
+							u.hp = mini(u.max_hp, u.hp + heal_val)
+							events.append(GameEvent.make(GameEvent.Type.HEAL, {
+								"card": u, "amount": u.hp - before_hp, "r": tr, "c": tc, "hp_after": u.hp, "emerald_wave": true,
+							}))
+					else:
+						events.append_array(engine._apply_damage(u, dmg_val, tr, tc, true, null, false))
 			return {"handled": true, "events": events}
 
 	return {"handled": false}
 
 
 func collect_tribute_summon_candidates(
-	_engine: GameEngine,
+	engine: GameEngine,
 	target: CardData,
 	_r: int,
 	_c: int,
@@ -303,17 +324,36 @@ func collect_tribute_summon_candidates(
 				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": atk_owner, "card": tree, "r": tr, "c": tc})],
 		})
 
-	# 2) 귀환(return): 파괴된 자신을 제물로 씨앗 나무를 제물 소환
-	if bool(target.meta.get("return", false)):
+	# 2) 귀환(return) 또는 숲의 사원 패시브(모든 아군 유닛 귀환): 파괴된 자신을 제물로 씨앗 나무 소환
+	var has_card_return := bool(target.meta.get("return", false))
+	var has_temple_return := (not has_card_return) and target.category == CardData.Category.UNIT \
+		and engine._has_ally_card_with_meta(target.owner, "forest_temple_return_aura")
+	if has_card_return or has_temple_return:
 		var t_owner: int = target.owner
+		var prio: int = GameEngine.TRIBUTE_PRIORITY_CARD_PASSIVE if has_card_return else GameEngine.TRIBUTE_PRIORITY_FIELD_PASSIVE
 		candidates.append({
-			"id": "return_target",
+			"id": "return_target" if has_card_return else "forest_temple_return",
 			"owner": t_owner,
-			"priority": GameEngine.TRIBUTE_PRIORITY_CARD_PASSIVE,
+			"priority": prio,
 			"destroy_fx": "",
 			"require_empty_cell": true,
 			"execute": func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
 				var tree := CardData.create_plain_tree(eng._alloc_id(), t_owner, 1)
 				eng.set_card_at(tr, tc, tree)
 				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": t_owner, "card": tree, "r": tr, "c": tc})],
+		})
+
+	# 3) 숲의 사원 액티브(적 카드에 부여된 귀환): 파괴된 자리가 비어 있으면 시전자 소유 씨앗 나무 소환
+	var return_for: int = int(target.meta.get("return_for_owner", 0))
+	if return_for > 0:
+		candidates.append({
+			"id": "return_enemy_grant",
+			"owner": return_for,
+			"priority": GameEngine.TRIBUTE_PRIORITY_CARD_PASSIVE,
+			"destroy_fx": "",
+			"require_empty_cell": true,
+			"execute": func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
+				var tree := CardData.create_plain_tree(eng._alloc_id(), return_for, 1)
+				eng.set_card_at(tr, tc, tree)
+				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": return_for, "card": tree, "r": tr, "c": tc})],
 		})
