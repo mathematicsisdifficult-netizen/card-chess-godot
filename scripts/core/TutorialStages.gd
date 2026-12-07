@@ -25,13 +25,13 @@ const STAGES: Array[Dictionary] = [
 		"hint": "필드의 '쌍날 전사(3/3)'를 바로 앞칸의 적 '숲의 사제(0/3)'에게 드래그해 공격하세요.",
 	},
 	{
-		"id": "tut_3_boarding",
-		"title": "3. 기동요새 탑승과 공존",
-		"subtitle": "조종사 드워프 핵심 기믹",
-		"p1_race": "pilot_dwarf",
+		"id": "tut_3_train_demolition",
+		"title": "3. 열차 이동과 건물 철거",
+		"subtitle": "철거광 드워프 핵심 기믹",
+		"p1_race": "rail_dwarf",
 		"p2_race": "slaughter_orc",
-		"goal": "수석 조종사를 돌진 전차에 탑승시킨 뒤, 전진(기병 규칙)하여 앞칸의 적 건물(늑대 푸줏간)을 파괴하세요.",
-		"hint": "1) '수석 조종사'를 왼쪽 '돌진 전차' 위로 드래그해 탑승하세요.\n2) 탑승한 기동요새는 기병 규칙(이동 후 공격)을 따릅니다. 앞으로 1칸 전진하세요!\n3) 전진 후 앞칸의 적 건물로 드래그해 공성 공격으로 파괴하세요!",
+		"goal": "철거 열차를 세로 노선으로 전진시켜 앞칸의 적 건물(늑대 푸줏간)을 파괴하고 잔해를 생성하세요.",
+		"hint": "1) '철거 열차(속력 1, 철거+3)'를 세로 노선으로 1칸 앞으로 이동하세요.\n2) 앞칸의 적 '늑대 푸줏간(0/3)'을 공격해 파괴하면 그 자리에 '잔해(0/1)'가 소환됩니다!",
 	},
 	{
 		"id": "tut_4_tree_growth",
@@ -108,14 +108,10 @@ static func setup_stage(engine: GameEngine, stage_idx: int) -> Array[GameEvent]:
 			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": 2, "card": target, "r": 1, "c": 1}))
 
 		2:
-			# Stage 3: 수석 조종사(3,2) + 돌진 전차(3,1) → 탑승 후 (2,1) 전진 → 적 늑대 푸줏간(1,1) 공성 파괴
-			var tank: CardData = _alloc_card(engine, db, "dwarf_charge_tank", 1)
-			_place_direct(engine, tank, 3, 1)
-			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": 1, "card": tank, "r": 3, "c": 1}))
-
-			var pilot: CardData = _alloc_card(engine, db, "dwarf_chief_pilot", 1)
-			_place_direct(engine, pilot, 3, 2)
-			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": 1, "card": pilot, "r": 3, "c": 2}))
+			# Stage 3: 철거 열차(3,1) → (2,1) 이동 → 적 늑대 푸줏간(1,1) 철거 파괴 → 잔해 소환
+			var train: CardData = _alloc_card(engine, db, "dwarf_demolition_train", 1)
+			_place_direct(engine, train, 3, 1)
+			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": 1, "card": train, "r": 3, "c": 1}))
 
 			var enemy: CardData = _alloc_card(engine, db, "orc_wolf_butcher", 2)
 			_place_direct(engine, enemy, 1, 1)
@@ -153,20 +149,9 @@ static func check_objective(engine: GameEngine, stage_idx: int) -> bool:
 			var b: CardData = engine.get_building_at(1, 1)
 			return bool(engine.slaughter_used_this_turn.get(1, false)) and b != null and b.is_meat()
 		2:
-			# 기동요새에 탑승(공존) 상태이고 적 건물이 모두 파괴됨
-			var has_boarded := false
-			var enemy_cards := 0
-			for r in GameEngine.ROWS:
-				for c in GameEngine.COLS:
-					var u: CardData = engine.get_unit_at(r, c)
-					var b: CardData = engine.get_building_at(r, c)
-					if u != null and u.owner == 2:
-						enemy_cards += 1
-					if b != null and b.owner == 2:
-						enemy_cards += 1
-					if u != null and b != null and u.owner == 1 and b.owner == 1 and b.building_type == "mobile_fortress":
-						has_boarded = true
-			return has_boarded and enemy_cards == 0
+			# 적 건물이 파괴되고 (1,1)에 아군 잔해가 소환됨
+			var deb: CardData = engine.get_building_at(1, 1)
+			return deb != null and deb.owner == 1 and deb.is_debris()
 		3:
 			# (2,1) 나무가 고목(3단계)으로 성장
 			var b3: CardData = engine.get_building_at(2, 1)

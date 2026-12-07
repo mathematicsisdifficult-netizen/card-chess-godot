@@ -26,6 +26,7 @@ var _coexist_partner_lbl: Label
 var _atk_lbl: Label
 var _hp_lbl: Label
 var _def_lbl: Label
+var _spd_lbl: Label
 var _move_dot: Panel
 var _atk_dot: Panel
 var _pulse_time: float = 0.0
@@ -146,16 +147,21 @@ func _build_nodes() -> void:
 	_sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_sub_lbl)
 
-	# 3) 좌상단 행동력 도트 (초록 = 이동기회, 주황 = 공격기회)
+	# 3) 상단 중앙 행동력 도트 (초록 = 이동기회, 주황 = 공격기회 — 4모서리 스탯 보석과 균형 배치)
 	_move_dot = _make_action_dot(Color(0.28, 0.96, 0.48))
-	_move_dot.position = Vector2(4, 4)
+	_move_dot.position = Vector2(35, 3)
 	add_child(_move_dot)
 
 	_atk_dot = _make_action_dot(Color(1.0, 0.44, 0.24))
-	_atk_dot.position = Vector2(18, 4)
+	_atk_dot.position = Vector2(48, 3)
 	add_child(_atk_dot)
 
-	# 4) 하단/우상단 입체 스탯 보석
+	# 4) 4모서리 입체 스탯 보석 (좌상단 속력, 우상단 방어력, 좌하단 공격력, 우하단 체력)
+	_spd_lbl = _make_badge(Color(0.12, 0.62, 0.56), Color(0.56, 0.98, 0.92), 7)
+	_spd_lbl.position = Vector2(-5, -4)
+	_spd_lbl.visible = false
+	add_child(_spd_lbl)
+
 	_atk_lbl = _make_badge(Color(0.86, 0.50, 0.10), Color(1.0, 0.86, 0.48), 14)
 	_atk_lbl.position = Vector2(-5, TOKEN_SIZE.y - 26)
 	add_child(_atk_lbl)
@@ -239,7 +245,7 @@ func _make_badge(bg: Color, rim: Color, radius: int) -> Label:
 	return lbl
 
 
-func refresh(is_current_players_turn: bool = false, has_active_effect: bool = false, active_player: int = 1) -> void:
+func refresh(is_current_players_turn: bool = false, has_active_effect: bool = false, active_player: int = 1, effective_speed: int = -1) -> void:
 	if card_data == null or _body == null:
 		return
 
@@ -282,7 +288,12 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 	_sub_lbl.text = b_lbl if b_lbl != "" else card_data.get_category_label()
 
 	_atk_lbl.visible = card_data.category == CardData.Category.UNIT or card_data.atk > 0
-	_atk_lbl.text = str(card_data.atk)
+	var eff_atk := card_data.get_effective_atk()
+	_atk_lbl.text = str(eff_atk)
+	if card_data.temp_atk > 0:
+		_atk_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.34))
+	else:
+		_atk_lbl.add_theme_color_override("font_color", Color.WHITE)
 
 	_hp_lbl.text = str(maxi(0, card_data.hp))
 	var hp_col := Color(1.0, 0.50, 0.50) if card_data.hp < card_data.max_hp else (Color(0.42, 1.0, 0.54) if card_data.max_hp > card_data.innate_hp else Color.WHITE)
@@ -291,10 +302,18 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 	_def_lbl.visible = card_data.defense > 0
 	_def_lbl.text = str(card_data.defense)
 
+	if _spd_lbl != null:
+		_spd_lbl.visible = card_data.is_train()
+		if card_data.is_train():
+			var shown_spd: int = effective_speed if effective_speed >= 0 else card_data.speed
+			_spd_lbl.text = str(shown_spd)
+			var base_spd: int = int(card_data.meta.get("speed", 0))
+			_spd_lbl.add_theme_color_override("font_color", Color(0.72, 1.0, 0.94) if shown_spd > base_spd else Color.WHITE)
+
 	# 오라 & 행동력 도트
 	var can_act_now := is_current_players_turn and card_data.owner == active_player and (card_data.can_act() or has_active_effect)
-	var rider_charged := can_act_now and card_data.behavior == "rider" and card_data.moved_this_turn and card_data.attack_chances > 0
-	var gold_aura := rider_charged or (has_active_effect and not card_data.can_act())
+	var momentum_charged := can_act_now and card_data.temp_atk > 0 and card_data.attack_chances > 0
+	var gold_aura := momentum_charged or (has_active_effect and not card_data.can_act())
 
 	var aura_sb := StyleBoxFlat.new()
 	aura_sb.bg_color = Color(0, 0, 0, 0)
@@ -311,8 +330,7 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 	_aura.visible = can_act_now
 
 	_move_dot.visible = can_act_now and card_data.move_chances > 0
-	var can_atk_dot := can_act_now and card_data.attack_chances > 0 and card_data.atk > 0 \
-		and (card_data.behavior != "rider" or card_data.moved_this_turn)
+	var can_atk_dot := can_act_now and card_data.attack_chances > 0 and eff_atk > 0
 	_atk_dot.visible = can_atk_dot
 
 
@@ -325,12 +343,11 @@ func set_coexist_badge(mode: String, is_flipped: bool) -> void:
 		return
 	_back_peek.visible = true
 	_coexist_ribbon.visible = true
-	var is_boarding := mode == "boarding"
 	var side_txt := "뒤" if is_flipped else "앞"
-	_coexist_ribbon.text = "%s · %s" % ["탑승" if is_boarding else "수용", side_txt]
+	_coexist_ribbon.text = "수용 · %s" % side_txt
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.76, 0.48, 0.10, 0.96) if is_boarding else Color(0.16, 0.58, 0.28, 0.96)
-	sb.border_color = Color(1.0, 0.90, 0.56) if is_boarding else Color(0.66, 1.0, 0.72)
+	sb.bg_color = Color(0.16, 0.58, 0.28, 0.96)
+	sb.border_color = Color(0.66, 1.0, 0.72)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(6)
 	_coexist_ribbon.add_theme_stylebox_override("normal", sb)
@@ -442,8 +459,8 @@ func set_coexist_partner(partner: CardData, mode: String) -> void:
 	if partner == null or mode.is_empty():
 		_coexist_partner_lbl.visible = false
 		return
-	var icon := "⚙" if mode == "boarding" else "🌿"
-	_coexist_partner_lbl.text = "%s %s (%d/%d)" % [icon, partner.name, partner.atk, partner.hp]
+	var icon := "⚙" if partner.race == "rail_dwarf" else "🌿"
+	_coexist_partner_lbl.text = "%s %s (%d/%d)" % [icon, partner.name, partner.get_effective_atk(), partner.hp]
 	_coexist_partner_lbl.visible = true
 
 
@@ -478,7 +495,13 @@ func play_housing_lift() -> void:
 
 ## 하스스톤식 능력치 버프 붉은/황금 번뜩임 펄스
 func play_stat_buff_flash(stat: String, flash_col: Color = Color(1.0, 0.24, 0.24)) -> void:
-	var badge: Label = _atk_lbl if stat == "atk" else (_def_lbl if stat == "def" else _hp_lbl)
+	var badge: Label = _atk_lbl
+	match stat:
+		"def": badge = _def_lbl
+		"speed": badge = _spd_lbl
+		"hp", "max_hp": badge = _hp_lbl
+		"atk": badge = _atk_lbl
+		_: return
 	if badge == null:
 		return
 	badge.pivot_offset = badge.size * 0.5

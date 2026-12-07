@@ -32,8 +32,6 @@ var is_game_over: bool = false
 var exhaustion_final_turn: bool = false
 var slaughter_used_this_turn := {1: false, 2: false}
 var hero_promoted := {1: false, 2: false}
-var board_switch_this_turn := {1: "", 2: ""} # "boarded" | "unboarded" | ""
-var delayed_eviction_for := {1: false, 2: false}
 
 var races := {1: "slaughter_orc", 2: "treelord_elf"}
 var decks := {}
@@ -65,8 +63,6 @@ func clone_state() -> GameEngine:
 	copy.exhaustion_final_turn = exhaustion_final_turn
 	copy.slaughter_used_this_turn = slaughter_used_this_turn.duplicate()
 	copy.hero_promoted = hero_promoted.duplicate()
-	copy.board_switch_this_turn = board_switch_this_turn.duplicate()
-	copy.delayed_eviction_for = delayed_eviction_for.duplicate()
 	copy.races = races.duplicate()
 	copy._next_id_ref = [_next_id_ref[0]]
 
@@ -124,8 +120,6 @@ func start_new_game_with_decks(
 	exhaustion_final_turn = false
 	slaughter_used_this_turn = {1: false, 2: false}
 	hero_promoted = {1: false, 2: false}
-	board_switch_this_turn = {1: "", 2: ""}
-	delayed_eviction_for = {1: false, 2: false}
 	races = {1: p1_race, 2: p2_race}
 
 	grid.clear()
@@ -199,22 +193,15 @@ func is_cell_coexisting(r: int, c: int) -> bool:
 
 
 func get_coexist_mode(r: int, c: int) -> String:
-	if not is_cell_coexisting(r, c):
-		return ""
-	var b := get_building_at(r, c)
-	if b != null and b.building_type == "mobile_fortress":
-		return "boarding"
-	return "housing"
+	return "housing" if is_cell_coexisting(r, c) else ""
 
 
-## 전투 공격 우선 대상: 탑승(boarding)은 탑승자(유닛) 우선, 수용(housing)은 건물 우선!
+## 전투 공격 우선 대상: 공존(수용) 칸은 항상 건물 우선
 func get_card_at(r: int, c: int) -> CardData:
 	if not in_bounds(r, c):
 		return null
 	var b: CardData = grid[r][c]["building"]
 	var u: CardData = grid[r][c]["unit"]
-	if b != null and u != null:
-		return u if b.building_type == "mobile_fortress" else b
 	return b if b != null else u
 
 
@@ -252,33 +239,18 @@ func clear_slot(r: int, c: int, card: CardData) -> void:
 func can_coexist(building: CardData, unit: CardData) -> bool:
 	if building == null or unit == null:
 		return false
-	if bool(building.meta.get("eviction_mark", false)):
-		return false
-	if building.building_type == "mobile_fortress" and str(board_switch_this_turn.get(unit.owner, "")) == "unboarded":
-		return false
 	return building.owner == unit.owner and building.allows_unit_coexist()
 
 
-func is_boarded_fortress(card: CardData, r: int, c: int) -> bool:
-	return card != null and card.category == CardData.Category.BUILDING \
-		and card.building_type == "mobile_fortress" and get_unit_at(r, c) != null
-
-
-func _has_boarding_effect(card: CardData, r: int, c: int, eff: String) -> bool:
-	if not is_boarded_fortress(card, r, c):
-		return false
-	var list: Array = card.meta.get("boarding_effects", [])
-	return list.has(eff)
-
-
-func _on_unit_boarded_fortress(building: CardData, unit: CardData) -> void:
-	if building == null or unit == null or building.building_type != "mobile_fortress":
-		return
-	board_switch_this_turn[unit.owner] = "boarded"
-	if building.owner == current_player:
-		building.move_chances = maxi(building.move_chances, 1)
-		building.attack_chances = maxi(building.attack_chances, 1)
-		building.moved_this_turn = false
+## 열차의 유효 속력 계산 (기본 speed + 필드 급유기지 세로 노선 임시 속력 +1, 급행 열차 미적용)
+func get_effective_speed(card: CardData, _r: int, _c: int) -> int:
+	if card == null or not card.is_train():
+		return 0
+	var total: int = card.speed
+	if card.track_axis == "vertical" and not bool(card.meta.get("express_train", false)):
+		if _has_ally_card_with_meta(card.owner, "fuel_speed_aura"):
+			total += 1
+	return maxi(0, total)
 
 
 func get_cell_owner(r: int, c: int) -> int:
@@ -324,6 +296,7 @@ func find_card_in_hand(player: int, card_id: int) -> CardData:
 func _grant_basic_actions(card: CardData) -> void:
 	card.moved_this_turn = false
 	card.active_used_this_turn = false
+	card.track_switched_this_turn = false
 	if card.hero_summon_lock_turn == turn_number:
 		card.move_chances = 0
 		card.attack_chances = 0
@@ -339,11 +312,6 @@ func _grant_basic_actions(card: CardData) -> void:
 			"tent":
 				card.move_chances = 1
 				card.attack_chances = 0
-			"mobile_fortress":
-				var found := find_card_on_board(card.id)
-				var boarded := (not found.is_empty()) and get_unit_at(int(found["r"]), int(found["c"])) != null
-				card.move_chances = 1 if boarded else 0
-				card.attack_chances = 1
 			_:
 				card.move_chances = 0
 				card.attack_chances = 0
@@ -359,6 +327,8 @@ func _clear_all_action_chances() -> void:
 				card.move_chances = 0
 				card.attack_chances = 0
 				card.moved_this_turn = false
+				card.temp_atk = 0
+				card.pending_attack_boost = 0
 
 
 func _alloc_id() -> int:
@@ -379,11 +349,19 @@ func _has_ally_card_with_meta(player: int, meta_key: String) -> bool:
 func _sync_hero_auras() -> void:
 	for p in [1, 2]:
 		var aura_bonus: int = 0
+		var has_fuel_atk := false
+		var has_maint_def := false
 		for r in ROWS:
 			for c in COLS:
 				for h in get_cards_at(r, c):
-					if h.owner == p and int(h.meta.get("hero_maxhp_aura", 0)) > 0:
+					if h.owner != p:
+						continue
+					if int(h.meta.get("hero_maxhp_aura", 0)) > 0:
 						aura_bonus += int(h.meta["hero_maxhp_aura"])
+					if int(h.meta.get("fuel_atk_aura", 0)) > 0:
+						has_fuel_atk = true
+					if int(h.meta.get("maintenance_def_aura", 0)) > 0:
+						has_maint_def = true
 		for r in ROWS:
 			for c in COLS:
 				for card in get_cards_at(r, c):
@@ -395,6 +373,22 @@ func _sync_hero_auras() -> void:
 						card.max_hp = maxi(1, card.max_hp + diff)
 						card.hp = mini(card.hp, card.max_hp)
 						card.hero_aura_hp_bonus = target_bonus
+
+					# 철거광 드워프 태세 오라: 세로(급유기지 ATK+1) / 가로(정비기지 DEF+1, 비누적)
+					if card.is_train():
+						var want_atk: int = 1 if (has_fuel_atk and card.track_axis == "vertical") else 0
+						var diff_atk: int = want_atk - card.track_atk_aura
+						if diff_atk != 0:
+							card.atk = maxi(0, card.atk + diff_atk)
+							card.track_atk_aura = want_atk
+
+						if has_maint_def and card.track_axis == "horizontal":
+							if card.maintenance_def_bonus < 1 and card.maintenance_def_broken_turn != turn_number:
+								card.defense += 1
+								card.maintenance_def_bonus = 1
+						elif card.maintenance_def_bonus > 0:
+							card.defense = maxi(0, card.defense - card.maintenance_def_bonus)
+							card.maintenance_def_bonus = 0
 
 
 ## 드로우 단계
@@ -425,8 +419,8 @@ func get_valid_play_cells(player: int, card: CardData) -> Array[Vector2i]:
 	return _targeting_rules().get_valid_play_cells(self, player, card)
 
 
-func get_valid_second_targets(player: int, card: CardData) -> Array[Vector2i]:
-	return _targeting_rules().get_valid_second_targets(self, player, card)
+func get_valid_second_targets(player: int, card: CardData, first_r: int = -1, first_c: int = -1) -> Array[Vector2i]:
+	return _targeting_rules().get_valid_second_targets(self, player, card, first_r, first_c)
 
 
 ## 핸드에서 카드 사용
@@ -444,8 +438,8 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 		return events
 
 	var kind: String = str(card.meta.get("spell_kind", "damage"))
-	if card.category == CardData.Category.MAGIC and kind in ["slaughter_grant", "tree_sacrifice"]:
-		var valid2 := get_valid_second_targets(player, card)
+	if card.category == CardData.Category.MAGIC and kind in ["slaughter_grant", "tree_sacrifice", "head_on_collision"]:
+		var valid2 := get_valid_second_targets(player, card, target_r, target_c)
 		if not valid2.has(Vector2i(second_r, second_c)):
 			return events
 
@@ -470,15 +464,12 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 				events.append_array(_check_capture_victory())
 				return events
 
-			# 일반 소환 마법 (just sit 포함)
+			# 일반 소환 마법
 			var spec: Dictionary = card.meta.get("summon_as", {})
 			card.transform_from_summon_spec(spec)
 			card.summoned_turn = turn_number
 			_grant_basic_actions(card)
 			set_card_at(target_r, target_c, card)
-			var host_b := get_building_at(target_r, target_c)
-			if host_b != null and card.category == CardData.Category.UNIT:
-				_on_unit_boarded_fortress(host_b, card)
 			_sync_hero_auras()
 
 			events.append(GameEvent.make(GameEvent.Type.SUMMON, {
@@ -519,12 +510,10 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 
 	# 일반 배치
 	card.summoned_turn = turn_number
+	if card.is_train():
+		card.track_axis = "vertical"
 	set_card_at(target_r, target_c, card)
 	_grant_basic_actions(card)
-	var b_at := get_building_at(target_r, target_c)
-	var u_at := get_unit_at(target_r, target_c)
-	if b_at != null and u_at != null and b_at.building_type == "mobile_fortress":
-		_on_unit_boarded_fortress(b_at, u_at)
 	_sync_hero_auras()
 
 	events.append(GameEvent.make(GameEvent.Type.SUMMON, {
@@ -563,7 +552,7 @@ func preview_attack_outcome(attacker: CardData, target_r: int, target_c: int) ->
 	return _targeting_rules().preview_attack_outcome(self, attacker, target_r, target_c)
 
 
-## 이동 실행
+## 이동 실행 (일반 이동 — 기동(+n) 패시브 발동 지점)
 func move_piece(card_id: int, to_r: int, to_c: int) -> Array[GameEvent]:
 	var events: Array[GameEvent] = []
 	var valid := get_valid_moves(card_id)
@@ -575,24 +564,11 @@ func move_piece(card_id: int, to_r: int, to_c: int) -> Array[GameEvent]:
 	var from_r: int = found["r"]
 	var from_c: int = found["c"]
 
-	var carried_unit: CardData = null
-	if card.category == CardData.Category.BUILDING:
-		carried_unit = get_unit_at(from_r, from_c)
-
 	clear_slot(from_r, from_c, card)
 	set_card_at(to_r, to_c, card)
-	if carried_unit != null:
-		clear_slot(from_r, from_c, carried_unit)
-		set_card_at(to_r, to_c, carried_unit)
 
 	card.move_chances -= 1
 	card.moved_this_turn = true
-
-	# 유닛이 기동요새로 이동해 탑승한 경우
-	if card.category == CardData.Category.UNIT:
-		var host := get_building_at(to_r, to_c)
-		if host != null and host.building_type == "mobile_fortress":
-			_on_unit_boarded_fortress(host, card)
 
 	if card.category == CardData.Category.UNIT and card.behavior == "archer":
 		card.attack_chances = maxi(0, card.attack_chances - 1)
@@ -608,10 +584,15 @@ func move_piece(card_id: int, to_r: int, to_c: int) -> Array[GameEvent]:
 			move_payload["fx_tag"] = "housing_enter"
 			move_payload["host_tree_id"] = host_at.id
 	events.append(GameEvent.make(GameEvent.Type.MOVE, move_payload))
-	if carried_unit != null:
-		events.append(GameEvent.make(GameEvent.Type.MOVE, {
-			"card": carried_unit, "from_r": from_r, "from_c": from_c, "to_r": to_r, "to_c": to_c,
+
+	# 기동(+n) (momentum): 유닛이 스스로 일반 이동 성공 시 임시 공격력 +n (턴 종료 소멸, 중첩 가능)
+	var mom: int = int(card.meta.get("momentum", 0))
+	if card.category == CardData.Category.UNIT and mom > 0:
+		card.temp_atk += mom
+		events.append(GameEvent.make(GameEvent.Type.BUFF, {
+			"card": card, "stat": "atk", "amount": mom, "r": to_r, "c": to_c,
 		}))
+
 	events.append_array(_check_capture_victory())
 	return events
 
@@ -634,17 +615,12 @@ func attack_piece(attacker_id: int, target_r: int, target_c: int) -> Array[GameE
 	attacker.attack_chances -= 1
 	if attacker.category == CardData.Category.UNIT and attacker.behavior == "archer":
 		attacker.move_chances = maxi(0, attacker.move_chances - 1)
-	elif (attacker.category == CardData.Category.UNIT and attacker.behavior == "rider") \
-		or is_boarded_fortress(attacker, from_r, from_c):
-		attacker.moved_this_turn = false
 
 	var is_effect_dmg := attacker.category == CardData.Category.UNIT and attacker.behavior == "mage"
-	var total_dmg: int = attacker.atk + attacker.pending_attack_boost
+	var total_dmg: int = attacker.get_effective_atk()
 	attacker.pending_attack_boost = 0
 	if defender.category == CardData.Category.BUILDING:
 		total_dmg += int(attacker.meta.get("demolition", 0))
-
-	var has_overkill := _has_boarding_effect(attacker, from_r, from_c, "overkill")
 
 	events.append(GameEvent.make(GameEvent.Type.ATTACK, {
 		"attacker": attacker, "defender": defender,
@@ -654,42 +630,8 @@ func attack_piece(attacker_id: int, target_r: int, target_c: int) -> Array[GameE
 
 	events.append_array(_apply_damage(defender, total_dmg, target_r, target_c, is_effect_dmg, attacker, not is_effect_dmg))
 
-	# 폭주 전차 오라: 아군 건물이 적 처치 시 추가행동력 +1
-	if defender.hp <= 0 and attacker.category == CardData.Category.BUILDING and not find_card_on_board(attacker.id).is_empty():
-		if _has_ally_card_with_meta(attacker.owner, "building_kill_action_aura"):
-			attacker.move_chances += 1
-			attacker.attack_chances += 1
-			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": attacker, "stat": "action", "amount": 1, "r": from_r, "c": from_c}))
-
-	# 압살(overkill): 적 처치 후 그 칸이 비어 있으면 공격자(공존체 포함) 자동 전진
-	if has_overkill and defender.hp <= 0 and is_cell_empty(target_r, target_c) and not find_card_on_board(attacker.id).is_empty():
-		var carried := get_unit_at(from_r, from_c)
-		clear_slot(from_r, from_c, attacker)
-		set_card_at(target_r, target_c, attacker)
-		events.append(GameEvent.make(GameEvent.Type.MOVE, {"card": attacker, "from_r": from_r, "from_c": from_c, "to_r": target_r, "to_c": target_c}))
-		if carried != null:
-			clear_slot(from_r, from_c, carried)
-			set_card_at(target_r, target_c, carried)
-			events.append(GameEvent.make(GameEvent.Type.MOVE, {"card": carried, "from_r": from_r, "from_c": from_c, "to_r": target_r, "to_c": target_c}))
-
 	_sync_hero_auras()
 	events.append_array(_check_capture_victory())
-	return events
-
-
-func _force_evict_unit(unit: CardData, from_r: int, from_c: int) -> Array[GameEvent]:
-	var events: Array[GameEvent] = []
-	clear_slot(from_r, from_c, unit)
-	for d in DIR_4:
-		var nr: int = from_r + d.x
-		var nc: int = from_c + d.y
-		if is_cell_empty(nr, nc):
-			set_card_at(nr, nc, unit)
-			events.append(GameEvent.make(GameEvent.Type.MOVE, {"card": unit, "from_r": from_r, "from_c": from_c, "to_r": nr, "to_c": nc}))
-			return events
-	# 인접 빈 칸이 없으면 묘지 이동
-	graveyard[unit.owner].append(unit)
-	events.append(GameEvent.make(GameEvent.Type.DESTROY, {"card": unit, "r": from_r, "c": from_c}))
 	return events
 
 
@@ -706,6 +648,9 @@ func _apply_damage(target: CardData, raw_amount: int, r: int, c: int, is_effect_
 	else:
 		def_absorbed = mini(target.defense, dmg)
 		target.defense -= def_absorbed
+		if target.maintenance_def_bonus > 0 and def_absorbed > 0:
+			target.maintenance_def_bonus = maxi(0, target.maintenance_def_bonus - def_absorbed)
+			target.maintenance_def_broken_turn = turn_number
 		hp_lost = dmg - def_absorbed
 		target.hp -= hp_lost
 
@@ -851,7 +796,7 @@ func _destroy_card_directly(
 	var winner_cand := _resolve_tribute_summon_winner(eligible_cands)
 
 	var is_dwarf_bldg_smash: bool = target.category == CardData.Category.BUILDING \
-		and (str(races.get(killer_owner, "")) == "pilot_dwarf" or (attacker != null and attacker.race == "pilot_dwarf"))
+		and (str(races.get(killer_owner, "")) == "rail_dwarf" or (attacker != null and attacker.race == "rail_dwarf"))
 	var destroy_fx: String = str(tribute_ctx.get("forced_fx", ""))
 	if destroy_fx.is_empty():
 		var win_fx: String = str(winner_cand.get("destroy_fx", ""))
@@ -866,12 +811,6 @@ func _destroy_card_directly(
 		var housed_unit := get_unit_at(r, c)
 		if housed_unit != null:
 			events.append_array(_destroy_card_directly(housed_unit, r, c, killer_owner, false, null))
-	elif target.category == CardData.Category.UNIT:
-		# 탑승자 사망 시 기동요새는 생존하고 미탑승 상태로 복귀
-		var host_b := get_building_at(r, c)
-		if host_b != null and host_b.building_type == "mobile_fortress":
-			host_b.move_chances = 0
-			host_b.moved_this_turn = false
 
 	# 3) 덫 반격: 전투 처치 시 공격자 동반 처치 (도살 미발동)
 	if is_combat_kill and bool(target.meta.get("trap_retaliation_kill", false)) and attacker != null:
@@ -913,16 +852,38 @@ func get_active_targets(card_id: int, active_id: String, step: int = 1) -> Array
 	return _targeting_rules().get_active_targets(self, card_id, active_id, step)
 
 
-func _find_graveyard_building(player: int) -> CardData:
+func get_graveyard_trains(player: int) -> Array[CardData]:
+	var trains: Array[CardData] = []
 	var gy: Array = graveyard[player]
 	for i in range(gy.size() - 1, -1, -1):
 		var c: CardData = gy[i]
-		if c.category == CardData.Category.BUILDING and not c.is_meat():
+		if c.is_train():
+			trains.append(c)
+	return trains
+
+
+func _find_graveyard_train(player: int, preferred_card_id: int = -1) -> CardData:
+	var gy: Array = graveyard[player]
+	if preferred_card_id >= 0:
+		for i in range(gy.size() - 1, -1, -1):
+			var c: CardData = gy[i]
+			if c.id == preferred_card_id and c.is_train():
+				return c
+		return null
+	for i in range(gy.size() - 1, -1, -1):
+		var c: CardData = gy[i]
+		if c.is_train():
 			return c
 	return null
 
 
-func execute_active(card_id: int, active_id: String, t1: Vector2i = Vector2i(-1, -1), t2: Vector2i = Vector2i(-1, -1)) -> Array[GameEvent]:
+func execute_active(
+	card_id: int,
+	active_id: String,
+	t1: Vector2i = Vector2i(-1, -1),
+	t2: Vector2i = Vector2i(-1, -1),
+	extra_card_id: int = -1
+) -> Array[GameEvent]:
 	var events: Array[GameEvent] = []
 	var found := find_card_on_board(card_id)
 	if found.is_empty():
@@ -936,22 +897,13 @@ func execute_active(card_id: int, active_id: String, t1: Vector2i = Vector2i(-1,
 			var co_mode := get_coexist_mode(r, c)
 			if co_mode == "" or not get_active_targets(card_id, "unboard", 1).has(t1):
 				return events
-			if co_mode == "boarding" and str(board_switch_this_turn.get(card.owner, "")) == "boarded":
-				return events
 			var crew := get_unit_at(r, c)
-			var host_b := get_building_at(r, c)
 			if crew == null:
 				return events
-			if co_mode == "boarding":
-				board_switch_this_turn[card.owner] = "unboarded"
-				if host_b != null:
-					host_b.move_chances = 0
-					host_b.moved_this_turn = false
 			clear_slot(r, c, crew)
 			set_card_at(t1.x, t1.y, crew)
-			var dest_b := get_building_at(t1.x, t1.y)
-			if dest_b != null and dest_b.building_type == "mobile_fortress":
-				_on_unit_boarded_fortress(dest_b, crew)
+			crew.move_chances = 0
+			crew.unboarded_turn = turn_number
 			events.append(GameEvent.make(GameEvent.Type.MOVE, {"card": crew, "from_r": r, "from_c": c, "to_r": t1.x, "to_c": t1.y}))
 
 		"promote":
@@ -969,7 +921,7 @@ func execute_active(card_id: int, active_id: String, t1: Vector2i = Vector2i(-1,
 
 		_:
 			for mod in _race_modules():
-				var res: Dictionary = mod.execute_active(self, card, r, c, active_id, t1, t2)
+				var res: Dictionary = mod.execute_active(self, card, r, c, active_id, t1, t2, extra_card_id)
 				if bool(res.get("handled", false)):
 					events.append_array(res.get("events", []))
 					break
@@ -1046,19 +998,24 @@ func end_turn() -> Array[GameEvent]:
 	turn_number += 1
 	current_player = 1 if (turn_number % 2 == 1) else 2
 	slaughter_used_this_turn[current_player] = false
-	board_switch_this_turn[current_player] = ""
 
-	# 퇴거명령 지연 발동: 현재 플레이어의 모든 공존 가능 건물에 퇴거 표식 & 강제 분리
-	if bool(delayed_eviction_for.get(current_player, false)):
-		delayed_eviction_for[current_player] = false
+	# 폭주 열차 패시브: 매 아군 턴 시작 시 모든 아군 열차 속력 +1
+	var speed_aura: int = 0
+	for r in ROWS:
+		for c in COLS:
+			for h in get_cards_at(r, c):
+				if h.owner == current_player and int(h.meta.get("hero_train_speed_aura", 0)) > 0:
+					speed_aura += int(h.meta["hero_train_speed_aura"])
+	if speed_aura > 0:
 		for r in ROWS:
 			for c in COLS:
-				var b := get_building_at(r, c)
-				if b != null and b.owner == current_player and b.allows_unit_coexist():
-					b.meta["eviction_mark"] = true
-					var u := get_unit_at(r, c)
-					if u != null:
-						events.append_array(_force_evict_unit(u, r, c))
+				var u := get_unit_at(r, c)
+				if u != null and u.owner == current_player and u.is_train():
+					u.speed += speed_aura
+					events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": u, "stat": "speed", "amount": speed_aura, "r": r, "c": c}))
+
+	# 태세 오라 동기화 (가로 노선 정비기지 DEF+1 리필 및 세로 노선 급유기지 ATK+1)
+	_sync_hero_auras()
 
 	# 소유자 턴 시작마다 미완성 나무 1단계 성장 (씨앗 -> 묘목 -> 고목)
 	for r in ROWS:

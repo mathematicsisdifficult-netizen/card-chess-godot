@@ -82,8 +82,8 @@ func _test_ai_difficulties_and_full_match() -> void:
 	var ai := load("res://scripts/core/AIPlayer.gd") as GDScript
 	var matchups := [
 		["slaughter_orc", "treelord_elf", "easy", "normal"],
-		["pilot_dwarf", "slaughter_orc", "normal", "hard"],
-		["treelord_elf", "pilot_dwarf", "hard", "hard"],
+		["rail_dwarf", "slaughter_orc", "normal", "hard"],
+		["treelord_elf", "rail_dwarf", "hard", "hard"],
 	]
 	for m in matchups:
 		var eng := GameEngine.new()

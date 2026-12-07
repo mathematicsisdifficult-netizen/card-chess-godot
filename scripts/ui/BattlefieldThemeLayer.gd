@@ -109,7 +109,7 @@ func _race_floor_tint(race_id: String) -> Color:
 			return Color(0.46, 0.06, 0.06, 0.48)
 		"treelord_elf":
 			return Color(0.05, 0.34, 0.16, 0.46)
-		"pilot_dwarf":
+		"rail_dwarf":
 			return Color(0.38, 0.25, 0.06, 0.46)
 		_:
 			return Color(0.14, 0.12, 0.10, 0.28)
@@ -121,7 +121,7 @@ func _race_accent(race_id: String, alpha: float) -> Color:
 			return Color(0.92, 0.22, 0.18, alpha)
 		"treelord_elf":
 			return Color(0.28, 0.88, 0.48, alpha)
-		"pilot_dwarf":
+		"rail_dwarf":
 			return Color(0.94, 0.72, 0.24, alpha)
 		_:
 			return Color(0.76, 0.66, 0.44, alpha)
@@ -135,7 +135,7 @@ func _draw_race_props(race_id: String, left_pos: Vector2, right_pos: Vector2, is
 		"treelord_elf":
 			_draw_elf_trees_corner(left_pos)
 			_draw_elf_spring_corner(right_pos)
-		"pilot_dwarf":
+		"rail_dwarf":
 			_draw_dwarf_gears_corner(left_pos)
 			_draw_dwarf_hammer_corner(right_pos)
 

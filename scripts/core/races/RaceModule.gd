@@ -44,7 +44,8 @@ func execute_active(
 	_c: int,
 	_active_id: String,
 	_t1: Vector2i,
-	_t2: Vector2i
+	_t2: Vector2i,
+	_extra_card_id: int = -1
 ) -> Dictionary:
 	return {"handled": false}
 

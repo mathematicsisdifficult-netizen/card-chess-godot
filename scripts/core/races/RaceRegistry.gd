@@ -7,7 +7,7 @@ extends RefCounted
 const _MODULE_SCRIPTS := [
 	preload("res://scripts/core/races/SlaughterOrcModule.gd"),
 	preload("res://scripts/core/races/TreelordElfModule.gd"),
-	preload("res://scripts/core/races/PilotDwarfModule.gd"),
+	preload("res://scripts/core/races/RailDwarfModule.gd"),
 ]
 
 static var _modules: Array = []

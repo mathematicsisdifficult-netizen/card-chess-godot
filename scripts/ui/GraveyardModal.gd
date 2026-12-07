@@ -14,6 +14,8 @@ var _selected_filter: String = "all" # "all" | "unit" | "building" | "magic"
 
 var _title_lbl: Label
 var _reconstruct_lbl: Label
+var _close_btn: Button
+var _bar_row: HBoxContainer
 var _tab_p1_btn: Button
 var _tab_p2_btn: Button
 var _filter_btns := {} # { String: Button }
@@ -22,6 +24,12 @@ var _empty_lbl: Label
 var _preview_panel: CardPreviewPanel
 var _panel_box: PanelContainer
 var _ui_built: bool = false
+
+var _selection_mode: bool = false
+var _selection_title: String = ""
+var _selection_filter: Callable = Callable()
+var _on_card_selected: Callable = Callable()
+var _on_selection_cancelled: Callable = Callable()
 
 
 func _ready() -> void:
@@ -50,9 +58,13 @@ func _unhandled_input(event: InputEvent) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if _panel_box != null and not _panel_box.get_global_rect().has_point(get_global_mouse_position()):
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_RIGHT and _selection_mode:
 			close_modal()
+			accept_event()
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if _panel_box != null and not _panel_box.get_global_rect().has_point(get_global_mouse_position()):
+				close_modal()
 
 
 func open_for(engine: GameEngine, active_player: int = 1) -> void:
@@ -61,14 +73,56 @@ func open_for(engine: GameEngine, active_player: int = 1) -> void:
 	_active_player = active_player
 	_selected_player = active_player
 	_selected_filter = "all"
+	_selection_mode = false
+	_selection_title = ""
+	_selection_filter = Callable()
+	_on_card_selected = Callable()
+	_on_selection_cancelled = Callable()
+	_title_lbl.text = "묘지 열람"
+	_close_btn.text = "닫기 (ESC)"
+	_bar_row.visible = true
 	visible = true
 	_refresh_view()
 
 
-func close_modal() -> void:
+func open_for_selection(
+	engine: GameEngine,
+	player: int,
+	title_text: String,
+	filter_fn: Callable,
+	on_selected: Callable,
+	on_cancelled: Callable = Callable()
+) -> void:
+	_ensure_ui()
+	_engine = engine
+	_active_player = player
+	_selected_player = player
+	_selected_filter = "all"
+	_selection_mode = true
+	_selection_title = title_text
+	_selection_filter = filter_fn
+	_on_card_selected = on_selected
+	_on_selection_cancelled = on_cancelled
+	_title_lbl.text = title_text
+	_close_btn.text = "취소 (ESC)"
+	_bar_row.visible = false
+	visible = true
+	_refresh_view()
+
+
+func close_modal(notify_cancel: bool = true) -> void:
+	var was_selection := _selection_mode
+	var cancel_cb := _on_selection_cancelled
+	_selection_mode = false
+	_selection_title = ""
+	_selection_filter = Callable()
+	_on_card_selected = Callable()
+	_on_selection_cancelled = Callable()
 	visible = false
 	if _preview_panel != null:
 		_preview_panel.clear_preview()
+	if notify_cancel and was_selection and cancel_cb.is_valid():
+		cancel_cb.call()
 
 
 func _build_ui() -> void:
@@ -109,16 +163,16 @@ func _build_ui() -> void:
 	_reconstruct_lbl.add_theme_color_override("font_color", Color(0.66, 0.94, 0.72))
 	hdr_row.add_child(_reconstruct_lbl)
 
-	var close_x := Button.new()
-	close_x.text = "닫기 (ESC)"
-	close_x.custom_minimum_size = Vector2(104, 32)
-	close_x.pressed.connect(close_modal)
-	hdr_row.add_child(close_x)
+	_close_btn = Button.new()
+	_close_btn.text = "닫기 (ESC)"
+	_close_btn.custom_minimum_size = Vector2(104, 32)
+	_close_btn.pressed.connect(func() -> void: close_modal(true))
+	hdr_row.add_child(_close_btn)
 
 	# 플레이어 탭 + 카테고리 필터 바
-	var bar_row := HBoxContainer.new()
-	bar_row.add_theme_constant_override("separation", 10)
-	root_v.add_child(bar_row)
+	_bar_row = HBoxContainer.new()
+	_bar_row.add_theme_constant_override("separation", 10)
+	root_v.add_child(_bar_row)
 
 	_tab_p1_btn = Button.new()
 	_tab_p1_btn.custom_minimum_size = Vector2(170, 34)
@@ -126,7 +180,7 @@ func _build_ui() -> void:
 		_selected_player = 1
 		_refresh_view()
 	)
-	bar_row.add_child(_tab_p1_btn)
+	_bar_row.add_child(_tab_p1_btn)
 
 	_tab_p2_btn = Button.new()
 	_tab_p2_btn.custom_minimum_size = Vector2(170, 34)
@@ -134,11 +188,11 @@ func _build_ui() -> void:
 		_selected_player = 2
 		_refresh_view()
 	)
-	bar_row.add_child(_tab_p2_btn)
+	_bar_row.add_child(_tab_p2_btn)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar_row.add_child(spacer)
+	_bar_row.add_child(spacer)
 
 	for pair in [["all", "전체"], ["unit", "유닛"], ["building", "건물"], ["magic", "마법"]]:
 		var fkey: String = pair[0]
@@ -150,7 +204,7 @@ func _build_ui() -> void:
 			_selected_filter = fkey
 			_refresh_view()
 		)
-		bar_row.add_child(fbtn)
+		_bar_row.add_child(fbtn)
 		_filter_btns[fkey] = fbtn
 
 	# 본문 2단: 좌측 카드 그리드 / 우측 확대 프리뷰
@@ -234,7 +288,9 @@ func _refresh_view() -> void:
 					latest_reconstruct_name = c.name
 			CardData.Category.MAGIC: cnt_magic += 1
 
-	if latest_reconstruct_name != "":
+	if _selection_mode:
+		_reconstruct_lbl.text = "카드를 클릭해 선택  |  우클릭·ESC: 취소"
+	elif latest_reconstruct_name != "":
 		_reconstruct_lbl.text = "재건설 대상 건물: %s" % latest_reconstruct_name
 	else:
 		_reconstruct_lbl.text = "재건설 대상 건물: 없음"
@@ -254,10 +310,13 @@ func _refresh_view() -> void:
 	var shown_cards: Array[CardData] = []
 	for i in range(gy.size() - 1, -1, -1):
 		var c: CardData = gy[i]
-		if not _matches_filter(c):
+		if _selection_mode:
+			if _selection_filter.is_valid() and not bool(_selection_filter.call(c)):
+				continue
+		elif not _matches_filter(c):
 			continue
 		shown_cards.append(c)
-		var is_reconstruct := (c.id == latest_reconstruct_id)
+		var is_reconstruct := (not _selection_mode) and (c.id == latest_reconstruct_id)
 		_grid.add_child(_make_grave_slot(c, i + 1, is_reconstruct))
 
 	if shown_cards.is_empty():
@@ -282,10 +341,11 @@ func _make_grave_slot(card: CardData, order_num: int, is_reconstruct_target: boo
 	slot.custom_minimum_size = Vector2(142, 212)
 	slot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
+	var highlight := is_reconstruct_target or _selection_mode
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.18, 0.14, 0.10, 0.96) if is_reconstruct_target else Color(0.12, 0.10, 0.09, 0.92)
-	sb.border_color = Color(0.98, 0.82, 0.32) if is_reconstruct_target else Color(0.40, 0.34, 0.26, 0.85)
-	sb.set_border_width_all(2 if is_reconstruct_target else 1)
+	sb.bg_color = Color(0.18, 0.14, 0.10, 0.96) if highlight else Color(0.12, 0.10, 0.09, 0.92)
+	sb.border_color = Color(0.98, 0.82, 0.32) if highlight else Color(0.40, 0.34, 0.26, 0.85)
+	sb.set_border_width_all(2 if highlight else 1)
 	sb.set_corner_radius_all(8)
 	sb.set_content_margin_all(5)
 	slot.add_theme_stylebox_override("panel", sb)
@@ -301,7 +361,10 @@ func _make_grave_slot(card: CardData, order_num: int, is_reconstruct_target: boo
 	top_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top_lbl.add_theme_font_size_override("font_size", 10)
 	top_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if is_reconstruct_target:
+	if _selection_mode:
+		top_lbl.text = "#%d · 클릭하여 소환" % order_num
+		top_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.38))
+	elif is_reconstruct_target:
 		top_lbl.text = "#%d ★ 재건설 대상" % order_num
 		top_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.38))
 	else:
@@ -340,6 +403,12 @@ func _make_grave_slot(card: CardData, order_num: int, is_reconstruct_target: boo
 	)
 	slot.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			if _selection_mode and _on_card_selected.is_valid():
+				var cb := _on_card_selected
+				close_modal(false)
+				cb.call(card)
+				slot.accept_event()
+				return
 			if _preview_panel != null:
 				_preview_panel.show_card(card, false)
 	)

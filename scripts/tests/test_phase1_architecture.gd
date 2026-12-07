@@ -36,7 +36,7 @@ func _test_card_database_json_integrity() -> void:
 
 	var races: Array = db.get_race_ids()
 	_assert(races.size() == 3, "3 races loaded from races.json")
-	_assert(races.has("slaughter_orc") and races.has("treelord_elf") and races.has("pilot_dwarf"), "All 3 official race IDs exist")
+	_assert(races.has("slaughter_orc") and races.has("treelord_elf") and races.has("rail_dwarf"), "All 3 official race IDs exist")
 
 	for rid in races:
 		var collectible: Array = db.get_cards_by_race(rid, true)
@@ -102,17 +102,17 @@ func _test_custom_deck_game_start() -> void:
 		"orc_gutting", "orc_gutting",
 	]
 	var custom_p2 := [
-		"dwarf_chief_pilot", "dwarf_chief_pilot",
-		"dwarf_charge_tank", "dwarf_charge_tank",
-		"dwarf_just_sit", "dwarf_just_sit",
+		"dwarf_armored_train", "dwarf_armored_train",
+		"dwarf_depot", "dwarf_depot",
+		"dwarf_demolish", "dwarf_demolish",
 	]
-	var events := eng.start_new_game_with_decks(custom_p1, custom_p2, "slaughter_orc", "pilot_dwarf")
+	var events := eng.start_new_game_with_decks(custom_p1, custom_p2, "slaughter_orc", "rail_dwarf")
 	_assert(not events.is_empty(), "start_new_game_with_decks emits events")
 	_assert(eng.hands[1].size() == 3 and eng.hands[2].size() == 3, "Both players start with 3 cards in hand")
 	_assert(eng.get_player_total_deck_count(1) == 3, "P1 has 3 remaining cards in custom 6-card deck")
 	_assert(eng.get_player_total_deck_count(2) == 3, "P2 has 3 remaining cards in custom 6-card deck")
 	_assert(eng.hands[1][0].card_id == "orc_double_blade", "P1 initial unit matches custom deck card_id")
-	_assert(eng.hands[2][0].card_id == "dwarf_chief_pilot", "P2 initial unit matches custom deck card_id")
+	_assert(eng.hands[2][0].card_id == "dwarf_armored_train", "P2 initial unit matches custom deck card_id")
 
 
 func _test_race_registry() -> void:
@@ -121,7 +121,7 @@ func _test_race_registry() -> void:
 	_assert(mods.size() == 3, "RaceRegistry has 3 registered modules")
 	_assert(reg.get_module("slaughter_orc") != null, "SlaughterOrcModule registered")
 	_assert(reg.get_module("treelord_elf") != null, "TreelordElfModule registered")
-	_assert(reg.get_module("pilot_dwarf") != null, "PilotDwarfModule registered")
+	_assert(reg.get_module("rail_dwarf") != null, "RailDwarfModule registered")
 	_assert(reg.get_module("unknown_race") == null, "Unknown race returns null")
 
 
@@ -161,8 +161,8 @@ func _test_profile_store_and_settings_modal() -> void:
 
 	ps.reset_profile(tmp_prof)
 	ps.record_match("slaughter_orc", "treelord_elf", 1, "normal", 18, tmp_prof)
-	ps.record_match("slaughter_orc", "pilot_dwarf", 2, "hard", 22, tmp_prof)
-	ps.record_match("pilot_dwarf", "treelord_elf", 1, "normal", 16, tmp_prof)
+	ps.record_match("slaughter_orc", "rail_dwarf", 2, "hard", 22, tmp_prof)
+	ps.record_match("rail_dwarf", "treelord_elf", 1, "normal", 16, tmp_prof)
 	ps.load_all(tmp_cfg, tmp_prof)
 
 	var orc_s: Dictionary = ps.get_race_stats("slaughter_orc")

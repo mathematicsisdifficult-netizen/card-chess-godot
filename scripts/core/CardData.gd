@@ -14,7 +14,7 @@ const CATEGORY_LABEL := {
 const BEHAVIOR_LABEL := {
 	"warrior": "전사",
 	"archer": "궁수",
-	"rider": "기병",
+	"train": "열차",
 	"mage": "마법사",
 	"spirit": "정령",
 }
@@ -23,13 +23,12 @@ const BUILDING_LABEL := {
 	"statue": "석상",
 	"fortress": "요새",
 	"tent": "천막",
-	"mobile_fortress": "기동요새",
 }
 
 const RACE_LABEL := {
 	"slaughter_orc": "도살자 오크",
 	"treelord_elf": "트리로드 엘프",
-	"pilot_dwarf": "조종사 드워프",
+	"rail_dwarf": "철거광 드워프",
 }
 
 const RACE_THEME := {
@@ -47,7 +46,7 @@ const RACE_THEME := {
 		"art_bg": Color(0.12, 0.26, 0.17),
 		"tag": "ELF",
 	},
-	"pilot_dwarf": {
+	"rail_dwarf": {
 		"border": Color(0.84, 0.62, 0.22),
 		"inner": Color(0.18, 0.16, 0.13),
 		"ribbon": Color(0.48, 0.34, 0.12),
@@ -76,7 +75,7 @@ var innate_atk: int = 0
 var innate_hp: int = 0
 var innate_defense: int = 0
 
-var behavior: String = "" # warrior, archer, rider, mage, spirit
+var behavior: String = "" # warrior, archer, train, mage, spirit
 var building_type: String = "" # statue, fortress, tent
 var effect_text: String = ""
 var keywords: Array[String] = []
@@ -87,12 +86,18 @@ var move_chances: int = 0
 var attack_chances: int = 0
 var moved_this_turn: bool = false
 var active_used_this_turn: bool = false
+var track_switched_this_turn: bool = false
 var summoned_turn: int = 0
 var hero_aura_hp_bonus: int = 0
 var hero_summon_lock_turn: int = 0
+var unboarded_turn: int = 0 # 수용 해제된 턴(해당 턴 이동 불가)
+var temp_atk: int = 0 # 기동(+n) 등 턴 종료 시 소멸하는 임시 공격력
 var pending_attack_boost: int = 0
-var reconstruct_used: int = 0
-var fuse_used: bool = false
+var track_axis: String = "vertical" # vertical(세로) | horizontal(가로)
+var speed: int = 0 # 열차 속력(n)
+var maintenance_def_bonus: int = 0 # 정비기지 가로 태세 비누적 방어력+1 추적
+var maintenance_def_broken_turn: int = -1 # 같은 턴 내 방어력 무한 재생 방지
+var track_atk_aura: int = 0 # 급유기지 세로 태세 ATK+1 오라 추적
 
 # 3~4단계 아트워크/사운드 연결용 메타데이터
 var art_path: String = ""
@@ -122,6 +127,8 @@ func clone_instance(new_id: int, new_owner: int) -> CardData:
 	c.effect_text = effect_text
 	c.keywords = keywords.duplicate()
 	c.meta = meta.duplicate(true)
+	c.track_axis = "vertical"
+	c.speed = int(meta.get("speed", speed))
 	c.art_path = art_path
 	c.vfx_key = vfx_key
 	c.sfx_key = sfx_key
@@ -135,12 +142,18 @@ func clone_runtime() -> CardData:
 	c.attack_chances = attack_chances
 	c.moved_this_turn = moved_this_turn
 	c.active_used_this_turn = active_used_this_turn
+	c.track_switched_this_turn = track_switched_this_turn
 	c.summoned_turn = summoned_turn
 	c.hero_aura_hp_bonus = hero_aura_hp_bonus
 	c.hero_summon_lock_turn = hero_summon_lock_turn
+	c.unboarded_turn = unboarded_turn
+	c.temp_atk = temp_atk
 	c.pending_attack_boost = pending_attack_boost
-	c.reconstruct_used = reconstruct_used
-	c.fuse_used = fuse_used
+	c.track_axis = track_axis
+	c.speed = speed
+	c.maintenance_def_bonus = maintenance_def_bonus
+	c.maintenance_def_broken_turn = maintenance_def_broken_turn
+	c.track_atk_aura = track_atk_aura
 	return c
 
 
@@ -179,28 +192,36 @@ func transform_from_summon_spec(spec: Dictionary) -> void:
 	meta["transformed_from_summon"] = true
 
 
+func get_effective_atk() -> int:
+	return maxi(0, atk + temp_atk + pending_attack_boost)
+
+
 func can_act() -> bool:
 	if category == Category.UNIT:
 		if behavior == "spirit":
 			return move_chances > 0
 		if bool(meta.get("no_attack", false)):
 			return move_chances > 0
-		if behavior == "rider":
-			return move_chances > 0 or (moved_this_turn and attack_chances > 0 and atk > 0)
-		return move_chances > 0 or (attack_chances > 0 and atk > 0)
+		return move_chances > 0 or (attack_chances > 0 and get_effective_atk() > 0)
 	if category == Category.BUILDING:
 		if building_type == "tent":
 			return move_chances > 0
 		if building_type == "fortress":
-			return attack_chances > 0 and atk > 0
-		if building_type == "mobile_fortress":
-			return move_chances > 0 or (attack_chances > 0 and atk > 0)
+			return attack_chances > 0 and get_effective_atk() > 0
 		return false
 	return false
 
 
 func is_meat() -> bool:
 	return bool(meta.get("is_meat", false))
+
+
+func is_debris() -> bool:
+	return bool(meta.get("is_debris", false))
+
+
+func is_train() -> bool:
+	return category == Category.UNIT and behavior == "train"
 
 
 func is_hero() -> bool:
@@ -216,8 +237,6 @@ func allows_unit_coexist() -> bool:
 		return false
 	if is_tree():
 		return int(meta.get("tree_stage", 1)) >= 2
-	if building_type == "mobile_fortress":
-		return true
 	return bool(meta.get("allows_unit_coexist", false))
 
 
@@ -331,22 +350,20 @@ static func create_hero(race: String, new_id: int, new_owner: int) -> CardData:
 	return _db().create_hero_for_race(race, new_id, new_owner)
 
 
-static func create_rampage_fortress(new_id: int, new_owner: int, hero_card: CardData, fortress_card: CardData) -> CardData:
-	var rf := _make_template(
-		"폭주 요새",
-		Category.UNIT,
-		"pilot_dwarf",
-		hero_card.atk + fortress_card.atk,
-		maxi(1, hero_card.hp + fortress_card.hp),
-		hero_card.defense + fortress_card.defense,
-		"rider", "",
-		"기병 · 융합 유닛",
-		{"mutated": true},
-		"res://assets/cards/orc_golem.png"
+static func create_debris(new_id: int, new_owner: int) -> CardData:
+	var d := _make_template(
+		"잔해",
+		Category.BUILDING,
+		"rail_dwarf",
+		0, 1, 0,
+		"", "statue",
+		"잔해(0/1) · 석상",
+		{"is_debris": true},
+		"res://assets/cards/dwarf_drill_tank.png"
 	)
-	rf.id = new_id
-	rf.owner = new_owner
-	return rf
+	d.id = new_id
+	d.owner = new_owner
+	return d
 
 
 func get_subtype_label() -> String:
@@ -401,6 +418,8 @@ static func _make_template(
 	c.building_type = p_btype
 	c.effect_text = p_effect
 	c.meta = p_meta
+	c.track_axis = "vertical"
+	c.speed = int(p_meta.get("speed", 0))
 	c.art_path = p_art_path
 	return c
 

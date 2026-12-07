@@ -9,7 +9,7 @@ const GRID_N := 3
 const CELL_SIZE := 32.0
 const LOOP_DURATION := 2.4
 
-var demo_mode: String = "" # warrior, archer, rider, mage, spirit, statue, fortress, tent, damage, heal, summon
+var demo_mode: String = "" # warrior, archer, train, mage, spirit, statue, fortress, tent, damage, heal, summon
 var caption_text: String = ""
 var _time: float = 0.0
 var _caption_lbl: Label
@@ -50,7 +50,7 @@ func set_card_demo(card: CardData) -> void:
 		match demo_mode:
 			"warrior": caption_text = "상하좌우 1칸 이동 / 공격"
 			"archer": caption_text = "8방향 공격 (이동·공격 택1)"
-			"rider": caption_text = "먼저 이동 → 황금오라 → 공격!"
+			"train": caption_text = "노선(세로/가로) 직선 속력 이동 / 4방 공격"
 			"mage": caption_text = "8방향 마법공격 (DEF 무시)"
 			"spirit": caption_text = "8방향 1칸 이동 (공격 불가)"
 			_: caption_text = ""
@@ -139,8 +139,8 @@ func _draw() -> void:
 				draw_line(ally_pos, arrow_pos, Color(1.0, 0.84, 0.36), 2.5)
 				draw_circle(arrow_pos, 4.0, Color(1.0, 0.4, 0.25))
 
-		"rider":
-			# 기병: 이동 전 적에게 X -> 이동 -> 황금 오라 -> 공격!
+		"train":
+			# 열차: 세로/가로 직선 이동 → 공격!
 			var enemy_pos := _cell_center(0, 2)
 			var start_pos := _cell_center(1, 1)
 			var moved_pos := _cell_center(1, 2)

@@ -1087,12 +1087,20 @@ func _handle_event(ev: GameEvent) -> void:
 			if bool(ev.payload.get("emerald_wave", false)):
 				_trigger_emerald_wave()
 			var label := "ATK +%d" % amount
+			var text_col := Color(1.0, 0.86, 0.34)
 			match stat:
 				"max_hp": label = "최대HP +%d" % amount
-				"def": label = "DEF +%d" % amount
+				"def":
+					label = "DEF +%d" % amount
+					text_col = Color(0.62, 0.88, 1.0)
+				"speed":
+					label = ("속력 +%d" % amount) if amount >= 0 else ("속력 %d" % amount)
+					text_col = Color(0.46, 0.98, 0.92) if amount >= 0 else Color(1.0, 0.56, 0.42)
+				"track":
+					label = "노선: %s" % ("세로" if card.track_axis == "vertical" else "가로")
+					text_col = Color(0.56, 0.96, 0.92)
 				"action": label = "행동력 +%d" % amount
 				"return": label = "귀환 부여!"
-				"eviction": label = "퇴거명령 예약!"
 			var tok: BoardToken = _tokens_by_id.get(card.id)
 			if fx_tag == "dismantle_bite":
 				# 해체: 맹수의 붉은 이빨 물어뜯는 모션 + 숫자가 붉은색으로 번뜩였다 사라짐
@@ -1100,17 +1108,17 @@ func _handle_event(ev: GameEvent) -> void:
 				await vfx_mgr.play_fang_bite(center)
 				FloatingText.spawn(_vfx_layer, center, label, Color(1.0, 0.22, 0.24), 26)
 				if is_instance_valid(tok):
-					tok.refresh(engine.current_player == 1)
+					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c))
 					tok.play_stat_buff_flash(stat, Color(1.0, 0.20, 0.22))
 			else:
 				sound_mgr.play_sfx("heal", 0.08)
-				vfx_mgr.spawn_summon_ring(center, Color(1.0, 0.82, 0.28))
-				FloatingText.spawn(_vfx_layer, center, label, Color(1.0, 0.86, 0.34), 24)
+				vfx_mgr.spawn_summon_ring(center, text_col)
+				FloatingText.spawn(_vfx_layer, center, label, text_col, 24)
 				if is_instance_valid(tok):
-					tok.refresh(engine.current_player == 1)
-					tok.play_stat_buff_flash(stat, Color(1.0, 0.86, 0.34))
+					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c))
+					tok.play_stat_buff_flash(stat, text_col)
 				await get_tree().create_timer(_dur(0.24)).timeout
-			_push_history("▲", "%s %s" % [card.name, label], Color(1.0, 0.80, 0.28))
+			_push_history("▲", "%s %s" % [card.name, label], text_col)
 
 		GameEvent.Type.GROW:
 			var card: CardData = ev.payload["card"]
@@ -1445,7 +1453,7 @@ func _race_split_accent(race_id: String, alpha: float) -> Color:
 			return Color(0.95, 0.24, 0.18, alpha)
 		"treelord_elf":
 			return Color(0.28, 0.90, 0.48, alpha)
-		"pilot_dwarf":
+		"rail_dwarf":
 			return Color(0.96, 0.74, 0.24, alpha)
 		_:
 			return Color(0.84, 0.72, 0.44, alpha)
@@ -1523,7 +1531,8 @@ func _sync_all_board_visuals() -> void:
 			tok.global_position = _get_token_slot_global_pos(r, c, tok.card_data.category)
 
 			var has_act := is_active_turn and not engine.get_active_specs(tid).is_empty()
-			tok.refresh(is_active_turn, has_act, ap)
+			var eff_spd := engine.get_effective_speed(tok.card_data, r, c) if tok.card_data.is_train() else -1
+			tok.refresh(is_active_turn, has_act, ap, eff_spd)
 			var is_flipped: bool = bool(_flipped_cells.get(Vector2i(r, c), false))
 			tok.set_coexist_badge(co_mode, is_flipped)
 			var partner_c: CardData = null
@@ -1639,7 +1648,7 @@ func _show_hero_cutin(hero_card: CardData) -> void:
 		match hero_card.race:
 			"treelord_elf":
 				sound_mgr.play_sfx("emerald_chime", 0.02, 2.0)
-			"pilot_dwarf":
+			"rail_dwarf":
 				sound_mgr.play_sfx("hammer_smash", 0.02, 2.0)
 			_:
 				sound_mgr.play_sfx("victory", 0.02, 0.0)

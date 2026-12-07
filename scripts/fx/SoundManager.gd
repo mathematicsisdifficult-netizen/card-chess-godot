@@ -10,11 +10,11 @@ const BGM_TRACKS := {
 	"battle": ["res://assets/bgm/battle_theme.ogg", "res://assets/bgm/battle_theme.wav", "res://assets/bgm/tavern_theme.wav"],
 	"battle_slaughter_orc": ["res://assets/bgm/battle_slaughter_orc.ogg", "res://assets/bgm/battle_slaughter_orc.wav", "res://assets/bgm/battle_theme.wav"],
 	"battle_treelord_elf": ["res://assets/bgm/battle_treelord_elf.ogg", "res://assets/bgm/battle_treelord_elf.wav", "res://assets/bgm/battle_theme.wav"],
-	"battle_pilot_dwarf": ["res://assets/bgm/battle_pilot_dwarf.ogg", "res://assets/bgm/battle_pilot_dwarf.wav", "res://assets/bgm/battle_theme.wav"],
+	"battle_rail_dwarf": ["res://assets/bgm/battle_pilot_dwarf.ogg", "res://assets/bgm/battle_pilot_dwarf.wav", "res://assets/bgm/battle_theme.wav"],
 	"hero": ["res://assets/bgm/hero_climax_theme.ogg", "res://assets/bgm/hero_climax_theme.wav", "res://assets/bgm/battle_theme.wav"],
 	"hero_slaughter_orc": ["res://assets/bgm/hero_slaughter_orc.ogg", "res://assets/bgm/hero_slaughter_orc.wav", "res://assets/bgm/hero_climax_theme.wav"],
 	"hero_treelord_elf": ["res://assets/bgm/hero_treelord_elf.ogg", "res://assets/bgm/hero_treelord_elf.wav", "res://assets/bgm/hero_climax_theme.wav"],
-	"hero_pilot_dwarf": ["res://assets/bgm/hero_pilot_dwarf.ogg", "res://assets/bgm/hero_pilot_dwarf.wav", "res://assets/bgm/hero_climax_theme.wav"],
+	"hero_rail_dwarf": ["res://assets/bgm/hero_pilot_dwarf.ogg", "res://assets/bgm/hero_pilot_dwarf.wav", "res://assets/bgm/hero_climax_theme.wav"],
 }
 
 const SFX_PATHS := {

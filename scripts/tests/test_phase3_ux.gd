@@ -23,7 +23,7 @@ func _initialize() -> void:
 	_test_profile_store_tutorials()
 	_test_tutorial_stage_1_capture()
 	_test_tutorial_stage_2_slaughter()
-	_test_tutorial_stage_3_boarding()
+	_test_tutorial_stage_3_train_demolition()
 	_test_tutorial_stage_4_tree_growth()
 	_test_ui_scripts_load()
 
@@ -54,17 +54,17 @@ func _test_profile_store_tutorials() -> void:
 
 	ps.mark_tutorial_completed("tut_1_capture", tmp_prof)
 	ps.mark_tutorial_completed("tut_1_capture", tmp_prof) # 중복 방지 확인
-	ps.mark_tutorial_completed("tut_3_boarding", tmp_prof)
+	ps.mark_tutorial_completed("tut_3_train_demolition", tmp_prof)
 	_assert(ps.get_completed_tutorial_count() == 2, "Tutorial count deduplicates and saves 2 entries")
 
 	# 로컬 2P 전적 기록 확인
-	ps.record_match("slaughter_orc", "pilot_dwarf", 2, "local_2p", 11, tmp_prof)
+	ps.record_match("slaughter_orc", "rail_dwarf", 2, "local_2p", 11, tmp_prof)
 	_assert(ps.recent_matches.size() == 1 and str(ps.recent_matches[0]["difficulty"]) == "local_2p", "Local 2P match recorded in recent_matches")
 
 	# 파일에서 다시 로드해 영속성 검증
 	ps.load_all(tmp_cfg, tmp_prof)
 	_assert(ps.is_tutorial_completed("tut_1_capture"), "Stage 1 persisted across reload")
-	_assert(ps.is_tutorial_completed("tut_3_boarding"), "Stage 3 persisted across reload")
+	_assert(ps.is_tutorial_completed("tut_3_train_demolition"), "Stage 3 persisted across reload")
 	_assert(ps.get_completed_tutorial_count() == 2, "Reloaded tutorial count == 2")
 
 	ps.reset_profile(tmp_prof)
@@ -96,25 +96,21 @@ func _test_tutorial_stage_2_slaughter() -> void:
 	_assert(ts.check_objective(eng, 1), "Stage 2 cleared by killing enemy priest and triggering slaughter meat")
 
 
-func _test_tutorial_stage_3_boarding() -> void:
+func _test_tutorial_stage_3_train_demolition() -> void:
 	var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
 	var eng := GameEngine.new()
 	ts.setup_stage(eng, 2)
 	_assert(not ts.check_objective(eng, 2), "Stage 3 not cleared initially")
 
-	var pilot: CardData = eng.get_unit_at(3, 2)
-	var tank: CardData = eng.get_building_at(3, 1)
-	_assert(pilot != null and tank != null, "Stage 3 pilot (3,2) and tank (3,1) exist")
+	var train: CardData = eng.get_unit_at(3, 1)
+	_assert(train != null and train.is_train(), "Stage 3 demolition train (3,1) exists")
 
-	# 1) 탑승
-	eng.move_piece(pilot.id, 3, 1)
-	_assert(eng.is_cell_coexisting(3, 1), "Stage 3 pilot boarded tank at (3,1)")
-	# 2) 기병 규칙: 전진 이동
-	eng.move_piece(tank.id, 2, 1)
-	_assert(eng.is_cell_coexisting(2, 1), "Stage 3 boarded tank advanced to (2,1)")
-	# 3) 탑승한 기동요새로 적 건물 공성 파괴
-	eng.attack_piece(tank.id, 1, 1)
-	_assert(ts.check_objective(eng, 2), "Stage 3 cleared after boarding, advancing, and destroying enemy building")
+	# 1) 세로 노선으로 1칸 전진
+	eng.move_piece(train.id, 2, 1)
+	_assert(eng.get_unit_at(2, 1) == train, "Stage 3 train moved vertically to (2,1)")
+	# 2) 앞칸 적 건물 철거 파괴 -> 잔해 소환
+	eng.attack_piece(train.id, 1, 1)
+	_assert(ts.check_objective(eng, 2), "Stage 3 cleared after destroying enemy building and summoning debris")
 
 
 func _test_tutorial_stage_4_tree_growth() -> void:

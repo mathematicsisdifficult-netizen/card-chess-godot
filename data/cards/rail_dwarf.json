@@ -1,0 +1,181 @@
+{
+  "race": "rail_dwarf",
+  "cards": [
+    {
+      "card_id": "dwarf_armored_train",
+      "name": "장갑 열차",
+      "category": "unit",
+      "atk": 1,
+      "hp": 3,
+      "defense": 6,
+      "behavior": "train",
+      "building_type": "",
+      "effect_text": "열차 · 속력(1) · 철거+1 · 액티브:노선전환",
+      "meta": {
+        "speed": 1,
+        "demolition": 1,
+        "switch_track": true
+      },
+      "art_path": "res://assets/cards/dwarf_charge_tank.png",
+      "collectible": true
+    },
+    {
+      "card_id": "dwarf_demolition_train",
+      "name": "철거 열차",
+      "category": "unit",
+      "atk": 1,
+      "hp": 3,
+      "defense": 3,
+      "behavior": "train",
+      "building_type": "",
+      "effect_text": "열차 · 속력(1) · 철거+3 · 액티브:노선전환",
+      "meta": {
+        "speed": 1,
+        "demolition": 3,
+        "switch_track": true
+      },
+      "art_path": "res://assets/cards/dwarf_drill_tank.png",
+      "collectible": true
+    },
+    {
+      "card_id": "dwarf_express_train",
+      "name": "급행 열차",
+      "category": "unit",
+      "atk": 1,
+      "hp": 3,
+      "defense": 1,
+      "behavior": "train",
+      "building_type": "",
+      "effect_text": "열차 · 속력(2) · 철거+1 · 액티브:노선전환",
+      "meta": {
+        "speed": 2,
+        "demolition": 1,
+        "switch_track": true,
+        "express_train": true
+      },
+      "art_path": "res://assets/cards/dwarf_blade_tank.png",
+      "collectible": true
+    },
+    {
+      "card_id": "dwarf_depot",
+      "name": "차량기지",
+      "category": "building",
+      "atk": 0,
+      "hp": 4,
+      "defense": 0,
+      "behavior": "",
+      "building_type": "statue",
+      "effect_text": "석상 · 수용 · 열차파괴→잔해 · 액티브:잔해→열차소환",
+      "meta": {
+        "allows_unit_coexist": true,
+        "coexist_mode": "housing",
+        "debris_on_ally_train_death": true,
+        "depot_revive": true
+      },
+      "art_path": "res://assets/cards/dwarf_chief_pilot.png",
+      "collectible": true
+    },
+    {
+      "card_id": "dwarf_maintenance_base",
+      "name": "정비기지",
+      "category": "building",
+      "atk": 0,
+      "hp": 4,
+      "defense": 0,
+      "behavior": "",
+      "building_type": "statue",
+      "effect_text": "석상 · 수용 · 가로열차 DEF+1(비누적) · 액티브:잔해→DEF+3",
+      "meta": {
+        "allows_unit_coexist": true,
+        "coexist_mode": "housing",
+        "maintenance_def_aura": 1,
+        "maintenance_buff": 3
+      },
+      "art_path": "res://assets/cards/dwarf_chief_mechanic.png",
+      "collectible": true
+    },
+    {
+      "card_id": "dwarf_fuel_base",
+      "name": "급유기지",
+      "category": "building",
+      "atk": 0,
+      "hp": 4,
+      "defense": 0,
+      "behavior": "",
+      "building_type": "statue",
+      "effect_text": "석상 · 수용 · 세로열차 ATK+1/속력+1(급행제외) · 액티브:잔해→행동력+1",
+      "meta": {
+        "allows_unit_coexist": true,
+        "coexist_mode": "housing",
+        "fuel_atk_aura": 1,
+        "fuel_speed_aura": 1,
+        "fuel_extra_action": 1
+      },
+      "art_path": "res://assets/cards/dwarf_chief_mechanic.png",
+      "collectible": true
+    },
+    {
+      "card_id": "dwarf_head_on_collision",
+      "name": "정면충돌",
+      "category": "magic",
+      "atk": 0,
+      "hp": 0,
+      "defense": 0,
+      "behavior": "",
+      "building_type": "",
+      "effect_text": "행동소모 열차+같은노선 적 · (HP+DEF)공격후 적 고유ATK 반동",
+      "meta": { "magic_type": "normal", "spell_kind": "head_on_collision", "two_step": true },
+      "art_path": "res://assets/cards/dwarf_charge_tank.png",
+      "collectible": true
+    },
+    {
+      "card_id": "dwarf_demolish",
+      "name": "철거",
+      "category": "magic",
+      "atk": 0,
+      "hp": 0,
+      "defense": 0,
+      "behavior": "",
+      "building_type": "",
+      "effect_text": "적 건물 파괴 (수용 유닛 동반 파괴)",
+      "meta": { "magic_type": "normal", "spell_kind": "demolish_building" },
+      "art_path": "res://assets/cards/dwarf_blade_tank.png",
+      "collectible": true
+    },
+    {
+      "card_id": "dwarf_accelerate",
+      "name": "가속",
+      "category": "magic",
+      "atk": 0,
+      "hp": 0,
+      "defense": 0,
+      "behavior": "",
+      "building_type": "",
+      "effect_text": "아군 열차 행동력+1 (급행 열차 미적용)",
+      "meta": { "magic_type": "normal", "spell_kind": "accelerate_train" },
+      "art_path": "res://assets/cards/dwarf_drill_tank.png",
+      "collectible": true
+    },
+    {
+      "card_id": "dwarf_runaway_train",
+      "name": "폭주 열차",
+      "category": "unit",
+      "atk": 2,
+      "hp": 5,
+      "defense": 3,
+      "behavior": "train",
+      "building_type": "",
+      "effect_text": "영웅 · 열차 · 매턴 아군열차 속력+1 · 액티브:노선전환/논스톱",
+      "meta": {
+        "hero": true,
+        "speed": 1,
+        "demolition": 2,
+        "switch_track": true,
+        "hero_train_speed_aura": 1,
+        "nonstop_ram": true
+      },
+      "art_path": "res://assets/cards/dwarf_charge_tank.png",
+      "collectible": false
+    }
+  ]
+}

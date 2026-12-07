@@ -47,9 +47,9 @@
       ]
     },
     {
-      "id": "pilot_dwarf",
-      "label": "조종사 드워프",
-      "hero_card_id": "dwarf_rampage_tank",
+      "id": "rail_dwarf",
+      "label": "철거광 드워프",
+      "hero_card_id": "dwarf_runaway_train",
       "theme": {
         "border": [0.84, 0.62, 0.22],
         "inner": [0.18, 0.16, 0.13],
@@ -58,15 +58,15 @@
         "tag": "DWF"
       },
       "default_deck": [
-        { "card_id": "dwarf_chief_pilot", "count": 2 },
-        { "card_id": "dwarf_chief_mechanic", "count": 2 },
-        { "card_id": "dwarf_chief_worker", "count": 2 },
-        { "card_id": "dwarf_charge_tank", "count": 2 },
-        { "card_id": "dwarf_drill_tank", "count": 2 },
-        { "card_id": "dwarf_blade_tank", "count": 2 },
-        { "card_id": "dwarf_eviction_order", "count": 2 },
-        { "card_id": "dwarf_forced_demolition", "count": 2 },
-        { "card_id": "dwarf_just_sit", "count": 2 }
+        { "card_id": "dwarf_armored_train", "count": 2 },
+        { "card_id": "dwarf_demolition_train", "count": 2 },
+        { "card_id": "dwarf_express_train", "count": 2 },
+        { "card_id": "dwarf_depot", "count": 2 },
+        { "card_id": "dwarf_maintenance_base", "count": 2 },
+        { "card_id": "dwarf_fuel_base", "count": 2 },
+        { "card_id": "dwarf_head_on_collision", "count": 2 },
+        { "card_id": "dwarf_demolish", "count": 2 },
+        { "card_id": "dwarf_accelerate", "count": 2 }
       ]
     }
   ]

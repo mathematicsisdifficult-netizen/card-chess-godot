@@ -76,7 +76,8 @@ func execute_active(
 	_c: int,
 	active_id: String,
 	t1: Vector2i,
-	t2: Vector2i
+	t2: Vector2i,
+	_extra_card_id: int = -1
 ) -> Dictionary:
 	var events: Array[GameEvent] = []
 	match active_id:

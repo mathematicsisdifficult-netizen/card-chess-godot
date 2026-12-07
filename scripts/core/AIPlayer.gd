@@ -151,11 +151,9 @@ static func collect_candidates(engine: GameEngine, player: int, tried_keys: Dict
 		if valid.is_empty():
 			continue
 		var kind: String = str(card.meta.get("spell_kind", ""))
-		if card.category == CardData.Category.MAGIC and kind in ["slaughter_grant", "tree_sacrifice"]:
-			var valid2 := engine.get_valid_second_targets(player, card)
-			if valid2.is_empty():
-				continue
+		if card.category == CardData.Category.MAGIC and kind in ["slaughter_grant", "tree_sacrifice", "head_on_collision"]:
 			for p1 in valid:
+				var valid2 := engine.get_valid_second_targets(player, card, p1.x, p1.y)
 				for p2 in valid2:
 					var key := "play|%d|%d,%d|%d,%d" % [card.id, p1.x, p1.y, p2.x, p2.y]
 					if tried_keys.has(key):
@@ -214,14 +212,29 @@ static func collect_candidates(engine: GameEngine, player: int, tried_keys: Dict
 							"t1": Vector2i(-1, -1), "t2": Vector2i(-1, -1), "key": key,
 						})
 					elif steps == 1:
+						var pick_gy: String = str(spec.get("pick_graveyard", ""))
 						for p1 in engine.get_active_targets(card.id, aid, 1):
-							var key := "active|%d|%s|%d,%d" % [card.id, aid, p1.x, p1.y]
-							if tried_keys.has(key):
-								continue
-							list.append({
-								"kind": "active", "card_id": card.id, "active_id": aid,
-								"t1": p1, "t2": Vector2i(-1, -1), "key": key,
-							})
+							if pick_gy == "train":
+								var seen_kinds := {}
+								for tr_card in engine.get_graveyard_trains(player):
+									if seen_kinds.has(tr_card.card_id):
+										continue
+									seen_kinds[tr_card.card_id] = true
+									var key := "active|%d|%s|%d,%d|%d" % [card.id, aid, p1.x, p1.y, tr_card.id]
+									if tried_keys.has(key):
+										continue
+									list.append({
+										"kind": "active", "card_id": card.id, "active_id": aid,
+										"t1": p1, "t2": Vector2i(-1, -1), "extra_card_id": tr_card.id, "key": key,
+									})
+							else:
+								var key := "active|%d|%s|%d,%d" % [card.id, aid, p1.x, p1.y]
+								if tried_keys.has(key):
+									continue
+								list.append({
+									"kind": "active", "card_id": card.id, "active_id": aid,
+									"t1": p1, "t2": Vector2i(-1, -1), "key": key,
+								})
 					elif steps == 2:
 						var t1s := engine.get_active_targets(card.id, aid, 1)
 						var t2s := engine.get_active_targets(card.id, aid, 2)
@@ -253,7 +266,8 @@ static func _execute_candidate(engine: GameEngine, player: int, cand: Dictionary
 		"active":
 			var p1: Vector2i = cand["t1"]
 			var p2: Vector2i = cand["t2"]
-			return engine.execute_active(int(cand["card_id"]), str(cand["active_id"]), p1, p2)
+			var extra_id: int = int(cand.get("extra_card_id", -1))
+			return engine.execute_active(int(cand["card_id"]), str(cand["active_id"]), p1, p2, extra_id)
 	return []
 
 
@@ -336,18 +350,12 @@ static func evaluate_board(engine: GameEngine, viewer: int) -> float:
 				var progress := 3.0 - float(abs(r - target_row))
 				var val := _card_value(engine, card, r, c)
 				var center_bonus := (1.5 - absf(float(c) - 1.5)) * 0.35
-				var pos_bonus := progress * (0.95 if card.category == CardData.Category.UNIT or card.building_type == "mobile_fortress" else 0.25)
+				var pos_bonus := progress * (0.95 if card.category == CardData.Category.UNIT else 0.25)
 				var ready_bonus := float(mini(3, card.move_chances + card.attack_chances)) * 0.45
 				score += sign * (val * 2.2 + pos_bonus + center_bonus + ready_bonus)
 
 	# 핸드 자원 우위 (무의미한 마법/카드 낭비 방지)
 	score += float(engine.hands[viewer].size() - engine.hands[foe].size()) * 1.4
-
-	# 지연 퇴거명령 예약 가치
-	if bool(engine.delayed_eviction_for.get(foe, false)):
-		score += 3.5
-	if bool(engine.delayed_eviction_for.get(viewer, false)):
-		score -= 3.5
 
 	return score
 
@@ -357,9 +365,10 @@ static func _card_value(engine: GameEngine, card: CardData, r: int, c: int) -> f
 		return 0.0
 	if card.is_meat():
 		return 1.2 + float(card.innate_atk + card.innate_hp) * 0.35
+	if card.is_debris():
+		return 1.3
 
-	var val := float(card.atk) * 1.45 + float(card.hp) * 1.05 + float(card.defense) * 0.85
-	val += float(maxi(0, card.pending_attack_boost)) * 1.2
+	var val := float(card.get_effective_atk()) * 1.45 + float(card.hp) * 1.05 + float(card.defense) * 0.85
 	val += float(card.keywords.size()) * 0.4
 
 	if card.is_hero():
@@ -368,14 +377,14 @@ static func _card_value(engine: GameEngine, card: CardData, r: int, c: int) -> f
 		val += 0.8
 	if card.is_tree():
 		val += float(int(card.meta.get("tree_stage", 1))) * 0.8
+	if card.is_train():
+		val += float(engine.get_effective_speed(card, r, c)) * 0.65
 	if bool(card.meta.get("return", false)):
 		val += 1.4
 	if bool(card.meta.get("slaughter", false)):
 		val += 0.8
-
-	# 탑승 기동요새 위협도
-	if engine.is_boarded_fortress(card, r, c):
-		val += 3.5 + float(card.atk) * 0.5
+	if int(card.meta.get("momentum", 0)) > 0:
+		val += float(int(card.meta["momentum"])) * 0.65
 
 	return val
 

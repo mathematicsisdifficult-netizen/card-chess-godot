@@ -140,9 +140,9 @@ func show_hero_cutin(hero_card: CardData, dur_scale: float = 1.0) -> void:
 		"treelord_elf":
 			accent = Color(0.28, 0.96, 0.58)
 			sub_txt = "트리로드 엘프 고대 숲의 군주 강림!"
-		"pilot_dwarf":
+		"rail_dwarf":
 			accent = Color(1.0, 0.76, 0.24)
-			sub_txt = "조종사 드워프 기갑 영웅 출격!"
+			sub_txt = "철거광 드워프 폭주 열차 출격!"
 
 	_hero_cutin_subtitle.text = sub_txt
 	_hero_cutin_subtitle.add_theme_color_override("font_color", accent.lightened(0.22))
@@ -190,6 +190,18 @@ func show_hero_cutin(hero_card: CardData, dur_scale: float = 1.0) -> void:
 func open_graveyard_modal(engine: GameEngine, active_player: int = 1) -> void:
 	if _grave_modal != null:
 		_grave_modal.open_for(engine, active_player)
+
+
+func open_graveyard_selection(
+	engine: GameEngine,
+	player: int,
+	title_text: String,
+	filter_fn: Callable,
+	on_selected: Callable,
+	on_cancelled: Callable = Callable()
+) -> void:
+	if _grave_modal != null:
+		_grave_modal.open_for_selection(engine, player, title_text, filter_fn, on_selected, on_cancelled)
 
 
 func show_result_modal(w: int, reason: String, engine: GameEngine, is_local_2p: bool = false) -> void:

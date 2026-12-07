@@ -189,7 +189,7 @@ func _draw_race_pattern() -> void:
 			_pattern_draw.draw_arc(Vector2(w - 14, h - 14), 10.0, PI, PI * 1.5, 10, vine_col, 1.8)
 			_pattern_draw.draw_circle(Vector2(18, h - 18), 4.0, leaf_col)
 			_pattern_draw.draw_circle(Vector2(w - 18, 18), 4.0, leaf_col)
-		"pilot_dwarf":
+		"rail_dwarf":
 			# 조종사 드워프: 강철 플레이트 이음선 + 황동 리벳 4개 + 중앙 톱니 문양
 			var plate_col := Color(0.86, 0.66, 0.24, 0.20)
 			var rivet_col := Color(0.96, 0.78, 0.34, 0.52)
@@ -222,7 +222,7 @@ func _race_base_colors(checker: bool) -> Dictionary:
 				"bg": Color(0.09, 0.26, 0.15) if checker else Color(0.07, 0.20, 0.12),
 				"border": Color(0.28, 0.80, 0.46, 0.82),
 			}
-		"pilot_dwarf":
+		"rail_dwarf":
 			return {
 				"bg": Color(0.26, 0.21, 0.12) if checker else Color(0.20, 0.16, 0.10),
 				"border": Color(0.88, 0.66, 0.24, 0.85),

@@ -24,7 +24,7 @@ func _initialize() -> void:
 	_test_surrender_rule()
 	_test_slaughter_orc_mechanics()
 	_test_treelord_elf_mechanics()
-	_test_pilot_dwarf_mechanics()
+	_test_rail_dwarf_mechanics()
 
 	print("Card Chess Rules Test Summary: %d passed, %d failed" % [passed, failed])
 	quit(0 if failed == 0 else 1)
@@ -126,20 +126,29 @@ func _test_unit_and_building_behaviors() -> void:
 	eng.move_piece(301, 2, 0)
 	_assert(archer.attack_chances == 0, "Archer loses attack chance after moving")
 
-	var rider := CardData._make_template("기병", CardData.Category.UNIT, "slaughter_orc", 3, 3, 0, "rider", "", "")
-	rider.id = 302
-	rider.owner = 1
-	eng._grant_basic_actions(rider)
-	eng.set_card_at(2, 2, rider)
+	# 기동(+2) (momentum): 이동 전 ATK 0(공격 불가) -> 일반 이동 후 +2 -> 2회 이동 중첩 +4 -> 턴 종료 소멸
+	var wolf := CardData._make_template("wolf rider", CardData.Category.UNIT, "slaughter_orc", 0, 2, 0, "warrior", "", "", {"momentum": 2})
+	wolf.id = 302
+	wolf.owner = 1
+	eng._grant_basic_actions(wolf)
+	wolf.move_chances = 2
+	eng.set_card_at(2, 2, wolf)
 	var dummy := CardData._make_template("적", CardData.Category.UNIT, "treelord_elf", 1, 5, 0, "warrior", "", "")
 	dummy.id = 303
 	dummy.owner = 2
 	eng.set_card_at(1, 2, dummy)
-	_assert(eng.get_valid_attacks(302).is_empty(), "Rider cannot attack before moving")
+	_assert(eng.get_valid_attacks(302).is_empty(), "Momentum 0-ATK unit cannot attack before moving")
 	eng.move_piece(302, 2, 1)
-	eng.clear_slot(1, 2, dummy)
-	eng.set_card_at(1, 1, dummy)
-	_assert(eng.get_valid_attacks(302).has(Vector2i(1, 1)), "Rider can attack after moving")
+	_assert(wolf.temp_atk == 2 and wolf.get_effective_atk() == 2, "Momentum grants +2 temp ATK on normal move")
+	eng.move_piece(302, 2, 2)
+	_assert(wolf.temp_atk == 4 and wolf.get_effective_atk() == 4, "Momentum stacks (+4) on multiple moves in same turn")
+	_assert(eng.get_valid_attacks(302).has(Vector2i(1, 2)), "Momentum unit can attack after gaining temp ATK")
+	eng.end_turn()
+	_assert(wolf.temp_atk == 0 and wolf.get_effective_atk() == 0, "Momentum temp ATK expires at end of turn")
+	eng.clear_slot(2, 2, wolf)
+	eng.turn_number = 3
+	eng.current_player = 1
+	eng.phase = GameEngine.Phase.PLAY
 
 	var spirit := CardData._make_template("정령", CardData.Category.UNIT, "slaughter_orc", 0, 3, 0, "spirit", "", "")
 	spirit.id = 304
@@ -365,108 +374,134 @@ func _test_treelord_elf_mechanics() -> void:
 	_assert(ent != null and ent.name == "엔트" and bool(ent.meta.get("return", false)), "Ent Summon converts mature tree into Ent with Return")
 
 
-func _test_pilot_dwarf_mechanics() -> void:
+func _test_rail_dwarf_mechanics() -> void:
 	var eng := GameEngine.new()
-	eng.start_new_game("pilot_dwarf", "treelord_elf")
+	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
+	eng.start_new_game("rail_dwarf", "treelord_elf")
 	eng.phase = GameEngine.Phase.PLAY
 
-	# 1) 돌진 전차 + just sit 탑승 -> 전진만 가능, 공성, 철거+2, 압살(공존체 동시 이동)
-	var rush := CardData._make_template("돌진 전차", CardData.Category.BUILDING, "pilot_dwarf", 4, 4, 4, "", "mobile_fortress", "", {
-		"coexist_mode": "boarding", "demolition": 2, "boarding_effects": ["siege", "advance_only", "overkill"]
-	})
-	rush.id = 801
-	rush.owner = 1
-	eng.set_card_at(3, 1, rush)
+	# 1) 열차 세로 노선 / 속력(1~n) / 노선 전환 / 철거+3 건물 파괴 -> 잔해 소환
+	var demo_train: CardData = db.create_card_instance("dwarf_demolition_train", 801, 1)
+	eng.set_card_at(3, 1, demo_train)
+	eng._grant_basic_actions(demo_train)
+	var v_moves := eng.get_valid_moves(801)
+	_assert(v_moves.size() == 1 and v_moves[0] == Vector2i(2, 1), "Vertical speed-1 train moves only vertically")
 
-	var js := CardData._make_template("just sit", CardData.Category.MAGIC, "pilot_dwarf", 0, 0, 0, "", "", "", {
-		"magic_type": "summon", "summon_on": "unboarded_mobile_fortress",
-		"summon_as": {"name": "견습 조종사", "category": CardData.Category.UNIT, "atk": 2, "hp": 2, "defense": 2, "behavior": "warrior", "effect_text": "전사"}
-	})
-	js.id = 802
-	js.owner = 1
-	eng.hands[1].append(js)
-	eng.play_card(1, 802, 3, 1)
-	_assert(eng.is_boarded_fortress(rush, 3, 1), "just sit boards apprentice onto mobile fortress")
-	var rush_moves := eng.get_valid_moves(801)
-	_assert(rush_moves.size() == 1 and rush_moves[0] == Vector2i(2, 1), "Boarded Rush Tank can only advance forward")
+	var fuel: CardData = db.create_card_instance("dwarf_fuel_base", 802, 1)
+	eng.set_card_at(3, 0, fuel) # 다른 열(0열)에 배치해도 필드 전체 세로 열차에 ATK+1 / 속력+1 적용!
+	eng._sync_hero_auras()
+	_assert(eng.get_effective_speed(demo_train, 3, 1) == 2, "Fuel base grants +1 temp speed to vertical non-express train field-wide")
+	_assert(demo_train.atk == 2, "Fuel base grants +1 ATK to vertical train field-wide (1 -> 2)")
 
-	# 전진 후 적 건물(1,1) 공격 -> 철거+2(4+2=6)로 파괴 + 압살로 공존체 전체 (1,1)로 전진!
-	var enemy_b := CardData._make_template("적사원", CardData.Category.BUILDING, "treelord_elf", 3, 4, 0, "", "statue", "")
-	enemy_b.id = 803
-	enemy_b.owner = 2
-	eng.set_card_at(1, 1, enemy_b)
-	var enemy_u := CardData._make_template("적유닛", CardData.Category.UNIT, "treelord_elf", 2, 2, 0, "warrior", "", "")
-	enemy_u.id = 804
-	enemy_u.owner = 2
-	eng.set_card_at(2, 2, enemy_u)
+	# 급행 열차는 급유기지 속력/가속 미적용 확인 (세로 ATK+1은 적용)
+	var express: CardData = db.create_card_instance("dwarf_express_train", 803, 1)
+	eng.set_card_at(2, 1, express)
+	eng._grant_basic_actions(express)
+	eng._sync_hero_auras()
+	_assert(eng.get_effective_speed(express, 2, 1) == 2, "Fuel base speed does not apply to Express Train")
+	_assert(express.atk == 2, "Fuel base ATK+1 applies to vertical Express Train")
+	var accel: CardData = db.create_card_instance("dwarf_accelerate", 804, 1)
+	eng.hands[1].append(accel)
+	var accel_targets := eng.get_valid_play_cells(1, accel)
+	_assert(accel_targets.has(Vector2i(3, 1)) and not accel_targets.has(Vector2i(2, 1)), "Accelerate targets normal train and excludes Express Train")
 
-	eng.move_piece(801, 2, 1)
-	_assert(eng.is_cell_coexisting(2, 1), "Carried crew moves together with mobile fortress")
-	var rush_atks := eng.get_valid_attacks(801)
-	_assert(rush_atks.has(Vector2i(1, 1)) and not rush_atks.has(Vector2i(2, 2)), "Siege restricts attacks to buildings only")
-	eng.attack_piece(801, 1, 1)
-	_assert(eng.get_building_at(1, 1) == rush and eng.get_unit_at(1, 1) != null, "Overkill advances entire boarded fortress onto cleared cell")
+	# 정비기지(다른 열 배치) + 노선 전환: 남은 이동기회 0으로 소멸, 세로 ATK+1 해제 & 가로 DEF+1 즉시 적용!
+	var maint: CardData = db.create_card_instance("dwarf_maintenance_base", 806, 1)
+	eng.set_card_at(0, 0, maint)
+	eng._grant_basic_actions(maint)
+	eng.execute_active(801, "switch_track")
+	_assert(demo_train.track_axis == "horizontal", "Switch track changes vertical to horizontal")
+	_assert(demo_train.move_chances == 0, "Switch track clears remaining move chances (penalty)")
+	_assert(eng.get_effective_speed(demo_train, 3, 1) == 1, "Fuel base speed bonus disappears on horizontal track")
+	_assert(demo_train.atk == 1, "Fuel base ATK+1 disappears on horizontal track")
+	_assert(demo_train.defense == 4, "Maintenance base grants +1 DEF immediately on horizontal track (3 -> 4)")
 
-	# 2) 굴착 전차 임시 ATK + 수석 조종사 조종(행동력+1)
-	var exc := CardData._make_template("굴착 전차", CardData.Category.BUILDING, "pilot_dwarf", 1, 6, 2, "", "mobile_fortress", "", {
-		"coexist_mode": "boarding", "demolition": 2, "boarding_effects": ["siege", "excavate"]
-	})
-	exc.id = 805
-	exc.owner = 1
-	eng.set_card_at(2, 0, exc)
-	var pilot := CardData._make_template("수석 조종사", CardData.Category.UNIT, "pilot_dwarf", 5, 5, 2, "warrior", "", "", {
-		"no_attack": true, "control": {"id": "extra_action", "value": 1}
-	})
-	pilot.id = 806
-	pilot.owner = 1
-	eng.set_card_at(2, 0, pilot)
-	eng._grant_basic_actions(exc)
-	eng.execute_active(805, "control")
-	_assert(exc.move_chances == 2 and exc.attack_chances == 2, "Chief Pilot control grants +1 extra action to fortress")
-	eng.execute_active(805, "excavate", Vector2i(1, 0)) # P1 기준 r=1 -> 4-1 = 3행 보너스
-	_assert(exc.pending_attack_boost == 3, "Excavate grants row-based temp ATK (+3 for row 3)")
+	# 철거 열차(가로 노선): 세로(1,1)는 공격 불가, 같은 행 가로(2,2) 적 건물 파괴 -> 잔해(0/1) 제물 소환
+	eng.clear_slot(2, 1, express)
+	eng.clear_slot(3, 1, demo_train)
+	eng.set_card_at(2, 1, demo_train)
+	var enemy_v: CardData = db.create_card_instance("orc_double_blade", 815, 2)
+	eng.set_card_at(1, 1, enemy_v)
+	var enemy_b: CardData = db.create_card_instance("elf_forest_temple", 805, 2)
+	eng.set_card_at(2, 2, enemy_b)
+	var h_atks := eng.get_valid_attacks(801)
+	_assert(not h_atks.has(Vector2i(1, 1)) and h_atks.has(Vector2i(2, 2)), "Horizontal train can only attack horizontally (same row)")
+	eng.clear_slot(1, 1, enemy_v)
+	eng.attack_piece(801, 2, 2)
+	var deb := eng.get_building_at(2, 2)
+	_assert(deb != null and deb.is_debris() and deb.owner == 1, "Demolition+3 destroys 4HP temple in one hit and summons Debris(0/1)")
 
-	# 3) 폭주 전차 프로모션 & 폭주 요새 융합
-	var promo_d := CardData._make_template("수석 정비사", CardData.Category.UNIT, "pilot_dwarf", 2, 4, 2, "warrior", "", "")
-	promo_d.id = 807
-	promo_d.owner = 1
-	eng.set_card_at(0, 3, promo_d)
-	eng.execute_active(807, "promote")
-	var r_hero := eng.get_unit_at(0, 3)
-	_assert(r_hero != null and r_hero.name == "폭주 전차", "Pilot Dwarf promotes into Rampage Tank")
+	# 2) 정비기지 액티브 (필드 전체 잔해 제물 -> 필드 전체 열차 DEF+3)
+	eng.execute_active(806, "maintenance_buff", Vector2i(2, 2), Vector2i(2, 1))
+	_assert(eng.get_building_at(2, 2) == null and demo_train.defense == 7, "Maintenance base tributes global debris to grant +3 DEF field-wide (4 -> 7)")
 
-	var unboarded := CardData._make_template("칼날 전차", CardData.Category.BUILDING, "pilot_dwarf", 2, 4, 4, "", "mobile_fortress", "")
-	unboarded.id = 808
-	unboarded.owner = 1
-	eng.set_card_at(3, 3, unboarded)
-	eng.turn_number = 3
-	eng.current_player = 1
-	eng._grant_basic_actions(r_hero)
-	eng.execute_active(r_hero.id, "fortress_fuse", Vector2i(3, 3))
-	var fused := eng.get_unit_at(3, 3)
-	_assert(fused != null and fused.name == "폭주 요새" and fused.atk == 6 and fused.hp == 8 and fused.defense == 6, "Fortress Fuse combines stats into Rampage Fortress (6/8/6)")
+	# 3) 정면충돌 마법 (행동력 소모한 열차 + 같은 노선 적, 장애물 불가 -> HP+DEF 피해 후 적 고유ATK 반동)
+	demo_train.track_axis = "vertical"
+	eng._sync_hero_auras() # 가로 DEF+1 해제 -> defense 6
+	var enemy_u: CardData = db.create_card_instance("orc_double_blade", 807, 2) # 3/3/0
+	eng.set_card_at(1, 1, enemy_u)
+	var hoc: CardData = db.create_card_instance("dwarf_head_on_collision", 808, 1)
+	eng.hands[1].append(hoc)
+	eng.play_card(1, 808, 2, 1, 1, 1)
+	_assert(eng.get_unit_at(1, 1) == null, "Head-on collision deals HP+DEF damage and destroys enemy")
+	_assert(demo_train.defense == 3, "Head-on collision deals enemy innate ATK (3) recoil to ally train")
 
-	# 4) 탑승자 우선 공격 & 탑승자 사망 시 기동요새 생존 + 수용 해제(unboard)
-	_assert(eng.get_coexist_mode(2, 0) == "boarding", "Boarded fortress reports boarding mode")
-	_assert(eng.get_card_at(2, 0) == pilot, "Boarding priority exposes crew (unit) as primary combat target")
-	eng._apply_damage(pilot, 20, 2, 0, true)
-	_assert(eng.get_unit_at(2, 0) == null and eng.get_building_at(2, 0) == exc, "Crew death leaves mobile fortress alive and unboarded")
+	# 4) 폭주 열차 프로모션 & 패시브(매 턴 아군 열차 속력+1) & 논스톱(경로 장애물->잔해 & 속력 감소)
+	var promo_t: CardData = db.create_card_instance("dwarf_armored_train", 809, 1)
+	eng.set_card_at(0, 3, promo_t)
+	eng.execute_active(809, "promote")
+	var hero := eng.get_unit_at(0, 3)
+	_assert(hero != null and hero.name == "폭주 열차", "Rail Dwarf promotes into Runaway Train")
 
-	# 수용 건물(사원)에서 수용 해제 테스트
+	# 다음 아군 턴 시작: 폭주 열차 패시브로 아군 열차 속력 +1
+	eng.end_turn() # P2 턴
+	eng.end_turn() # P1 턴
+	eng.phase = GameEngine.Phase.PLAY
+	_assert(hero.speed == 2, "Runaway Train passive increases ally train speed by +1 at start of turn")
+	# 논스톱: (0,3) -> (2,3) 빈 칸 지정, 중간 (1,3) 장애물 파괴 -> 잔해 소환, 속력 -1
+	var obs: CardData = db.create_card_instance("orc_double_blade", 810, 2)
+	eng.set_card_at(1, 3, obs)
+	eng.execute_active(hero.id, "nonstop_ram", Vector2i(2, 3))
+	_assert(eng.get_unit_at(2, 3) == hero, "Nonstop moves Runaway Train to target empty cell")
+	var ram_deb := eng.get_building_at(1, 3)
+	_assert(ram_deb != null and ram_deb.is_debris(), "Nonstop converts path obstacle into Debris")
+	_assert(hero.speed == 1, "Nonstop reduces Runaway Train speed by summoned debris count")
+
+	# 5) 수용 통일 확인 (공존 시 항상 건물 우선 피격 + 수용 해제)
 	var h_temple := CardData._make_template("숲의 사원", CardData.Category.BUILDING, "treelord_elf", 3, 4, 0, "", "statue", "", {"allows_unit_coexist": true})
-	h_temple.id = 809
+	h_temple.id = 811
 	h_temple.owner = 1
 	var h_unit := CardData._make_template("숲의 사제", CardData.Category.UNIT, "treelord_elf", 0, 3, 0, "mage", "", "")
-	h_unit.id = 810
+	h_unit.id = 812
 	h_unit.owner = 1
 	eng.set_card_at(3, 0, h_temple)
 	eng.set_card_at(3, 0, h_unit)
+	eng._grant_basic_actions(h_unit)
+	_assert(eng.get_coexist_mode(3, 0) == "housing", "Coexistence is unified as housing")
 	_assert(eng.get_card_at(3, 0) == h_temple, "Housing priority exposes building as primary combat target")
-	var rel_specs := eng.get_active_specs(809)
+	var rel_specs := eng.get_active_specs(811)
 	var has_release := false
 	for sp in rel_specs:
 		if sp["id"] == "unboard":
 			has_release = true
 	_assert(has_release, "Housing building exposes release (unboard) active")
-	eng.execute_active(809, "unboard", Vector2i(3, 1))
+	eng.execute_active(811, "unboard", Vector2i(3, 1))
 	_assert(eng.get_unit_at(3, 1) == h_unit and eng.get_unit_at(3, 0) == null, "Housing release moves unit out to adjacent empty cell")
+	_assert(h_unit.move_chances == 0 and eng.get_valid_moves(812).is_empty(), "Unboarded unit cannot move on the same turn")
+	# 추가 행동력을 받아도 수용 해제된 턴에는 이동 불가
+	h_unit.move_chances += 1
+	_assert(eng.get_valid_moves(812).is_empty(), "Unboarded unit still cannot move on the same turn even with extra move_chances")
+
+	# 6) 차량기지: 묘지에 열차가 여러 장 있을 때 원하는 열차 직접 선택 소환
+	var depot_b: CardData = db.create_card_instance("dwarf_depot", 820, 1)
+	var gy_t1: CardData = db.create_card_instance("dwarf_armored_train", 821, 1)
+	var gy_t2: CardData = db.create_card_instance("dwarf_express_train", 822, 1)
+	eng.set_card_at(2, 0, depot_b)
+	eng.graveyard[1].append(gy_t1)
+	eng.graveyard[1].append(gy_t2)
+	var deb_for_depot := CardData.create_debris(823, 1)
+	eng.set_card_at(2, 2, deb_for_depot)
+	# 최신(gy_t2)이 아닌 이전 열차(gy_t1)를 직접 지정해 소환
+	eng.execute_active(820, "depot_revive", Vector2i(2, 2), Vector2i(-1, -1), 821)
+	_assert(eng.get_unit_at(2, 0) == gy_t1, "Depot revive summons specifically chosen graveyard train (not just latest)")
+	_assert(not eng.graveyard[1].has(gy_t1) and eng.graveyard[1].has(gy_t2), "Chosen train removed from graveyard while other train remains")

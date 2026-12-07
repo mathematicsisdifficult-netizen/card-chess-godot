@@ -39,6 +39,7 @@ var _desc_label: Label
 var _atk_badge: Label
 var _hp_badge: Label
 var _def_badge: Label
+var _spd_badge: Label
 var _tween: Tween
 var _pulse_time: float = 0.0
 
@@ -230,7 +231,12 @@ func _build_nodes() -> void:
 	_desc_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p_vbox.add_child(_desc_label)
 
-	# 6) 입체 스탯 보석 (좌하단 ATK, 중앙하단 DEF, 우하단 HP)
+	# 6) 입체 스탯 보석 (좌상단 속력, 좌하단 ATK, 중앙하단 DEF, 우하단 HP)
+	_spd_badge = _make_gem_badge(Color(0.12, 0.62, 0.56), Color(0.56, 0.98, 0.92), 8)
+	_spd_badge.position = Vector2(-6, -6)
+	_spd_badge.visible = false
+	add_child(_spd_badge)
+
 	_atk_badge = _make_gem_badge(Color(0.86, 0.50, 0.10), Color(1.0, 0.86, 0.48), 16)
 	_atk_badge.position = Vector2(-6, CARD_SIZE.y - 29)
 	add_child(_atk_badge)
@@ -312,6 +318,8 @@ func _rebuild_visuals() -> void:
 		_atk_badge.visible = false
 		_hp_badge.visible = false
 		_def_badge.visible = false
+		if _spd_badge != null:
+			_spd_badge.visible = false
 		_glow.visible = false
 		return
 
@@ -406,6 +414,13 @@ func _rebuild_visuals() -> void:
 
 	_def_badge.visible = show_stats and card_data.defense > 0
 	_def_badge.text = str(card_data.defense)
+
+	if _spd_badge != null:
+		_spd_badge.visible = show_stats and card_data.is_train()
+		if card_data.is_train():
+			_spd_badge.text = str(card_data.speed)
+			var base_spd: int = int(card_data.meta.get("speed", 0))
+			_spd_badge.add_theme_color_override("font_color", Color(0.72, 1.0, 0.94) if card_data.speed > base_spd else Color.WHITE)
 
 	_glow.visible = is_playable and not is_face_down and not is_preview_mode and not is_magic_card
 

@@ -207,14 +207,15 @@ func _finish_drag(drop_cell: Vector2i) -> void:
 					cancel_drag()
 					var s_kind: String = str(card.meta.get("spell_kind", ""))
 					var step2_hint := "2단계: 스탯을 받을 아군 유닛을 클릭하세요 (우클릭: 취소)" if s_kind == "tree_sacrifice" \
-						else "2단계: ATK 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)"
+						else ("2단계: 정면충돌할 같은 노선의 적을 클릭하세요 (우클릭: 취소)" if s_kind == "head_on_collision" \
+						else "2단계: ATK 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)")
 					_begin_pending_target({
 						"kind": "spell2",
 						"card_id": card.id,
 						"t1": drop_cell,
-						"valid_cells": _battle.engine.get_valid_second_targets(ap, card),
+						"valid_cells": _battle.engine.get_valid_second_targets(ap, card, drop_cell.x, drop_cell.y),
 						"hint": step2_hint,
-						"highlight": BoardTile.Highlight.PLAY_OR_MOVE,
+						"highlight": BoardTile.Highlight.ATTACK if s_kind == "head_on_collision" else BoardTile.Highlight.PLAY_OR_MOVE,
 					})
 					return
 				events = _battle.engine.play_card(ap, card.id, drop_cell.x, drop_cell.y)
@@ -409,9 +410,11 @@ func on_active_button_pressed(card_id: int, active_id: String, steps: int) -> vo
 		"temple_growth": hint = "고목으로 성장시킬 아군 나무를 클릭하세요 (우클릭: 취소)"
 		"temple_summon": hint = "씨앗 나무를 소환할 빈 칸을 클릭하세요 (우클릭: 취소)"
 		"temple_extra_action": hint = "추가 행동력을 줄 아군 유닛을 클릭하세요 (우클릭: 취소)"
-		"unboard": hint = "하차할 인접 빈 칸을 클릭하세요 (우클릭: 취소)"
-		"excavate": hint = "굴착할 인접 빈 칸을 클릭하세요 (행 번호만큼 임시 ATK+)"
-		"fortress_fuse": hint = "융합할 미탑승 아군 기동요새를 클릭하세요 (우클릭: 취소)"
+		"unboard": hint = "수용 해제할 인접 빈 칸을 클릭하세요 (우클릭: 취소)"
+		"nonstop_ram": hint = "논스톱으로 돌파할 노선 위 빈 칸을 클릭하세요 (우클릭: 취소)"
+		"depot_revive": hint = "1단계: 제물로 사용할 아군 잔해를 클릭하세요 (우클릭: 취소)"
+		"maintenance_buff": hint = "1단계: 제물로 사용할 아군 잔해를 클릭하세요 (우클릭: 취소)"
+		"fuel_extra_action": hint = "1단계: 제물로 사용할 아군 잔해를 클릭하세요 (우클릭: 취소)"
 	_begin_pending_target({
 		"kind": "active",
 		"card_id": card_id,
@@ -486,6 +489,24 @@ func _handle_pending_target_click(cell: Vector2i) -> void:
 				"hint": "2단계: 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)",
 				"highlight": BoardTile.Highlight.PLAY_OR_MOVE,
 			})
+		elif aid == "depot_revive":
+			var owner_p: int = _battle._active_human_player()
+			cancel_pending_target()
+			if _battle._overlays != null:
+				_battle._overlays.open_graveyard_selection(
+					_battle.engine,
+					owner_p,
+					"소환할 열차 선택 (묘지)",
+					func(c: CardData) -> bool: return c.is_train(),
+					func(chosen: CardData) -> void:
+						selected_token_id = -1
+						rebuild_active_buttons()
+						var evs := _battle.engine.execute_active(cid, aid, cell, Vector2i(-1, -1), chosen.id)
+						if not evs.is_empty():
+							_battle.event_player.enqueue(evs),
+					func() -> void:
+						_battle._refresh_controls_state()
+				)
 		else:
 			var t1: Vector2i = _pending_target.get("t1", cell)
 			var t2: Vector2i = cell if steps == 2 else Vector2i(-1, -1)

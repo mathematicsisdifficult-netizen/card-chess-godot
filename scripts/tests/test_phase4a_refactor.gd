@@ -25,10 +25,10 @@ func _run_tests() -> void:
 	# 1. TargetingRules.preview_attack_outcome 검증
 	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
 	var eng := GameEngine.new()
-	eng.start_new_game("slaughter_orc", "pilot_dwarf")
+	eng.start_new_game("slaughter_orc", "rail_dwarf")
 	var atk_card: CardData = db.create_card_instance("orc_double_blade", 9001, 1)
 	atk_card.atk = 4
-	var def_card: CardData = db.create_card_instance("dwarf_charge_tank", 9002, 2)
+	var def_card: CardData = db.create_card_instance("dwarf_depot", 9002, 2)
 	def_card.hp = 3
 	def_card.max_hp = 4
 	def_card.defense = 2
@@ -54,9 +54,9 @@ func _run_tests() -> void:
 	root.add_child(gm)
 	await process_frame
 
-	var gy_u: CardData = db.create_card_instance("dwarf_chief_pilot", 9101, 1)
-	var gy_b: CardData = db.create_card_instance("dwarf_charge_tank", 9102, 1)
-	var gy_m: CardData = db.create_card_instance("dwarf_forced_demolition", 9103, 1)
+	var gy_u: CardData = db.create_card_instance("dwarf_armored_train", 9101, 1)
+	var gy_b: CardData = db.create_card_instance("dwarf_depot", 9102, 1)
+	var gy_m: CardData = db.create_card_instance("dwarf_demolish", 9103, 1)
 	eng.graveyard[1].append(gy_u)
 	eng.graveyard[1].append(gy_b)
 	eng.graveyard[1].append(gy_m)
@@ -64,7 +64,7 @@ func _run_tests() -> void:
 	gm.open_for(eng, 1)
 	_check(gm.visible, "GraveyardModal 열림")
 	_check(gm._grid.get_child_count() == 3, "전체 필터 시 묘지 카드 3장 표시")
-	_check(gm._reconstruct_lbl.text.contains("돌진 전차"), "최신 재건설 대상 건물 표시")
+	_check(gm._reconstruct_lbl.text.contains("차량기지"), "최신 재건설 대상 건물 표시")
 
 	gm._selected_filter = "building"
 	gm._refresh_view()
@@ -78,6 +78,22 @@ func _run_tests() -> void:
 
 	gm.close_modal()
 	_check(not gm.visible, "GraveyardModal 닫힘")
+
+	# 선택 모드 검증 (열차만 필터링 + 취소 시 콜백 호출)
+	var gy_u2: CardData = db.create_card_instance("dwarf_express_train", 9104, 1)
+	eng.graveyard[1].append(gy_u2)
+	var sel_state := {"cancelled": false}
+	gm.open_for_selection(
+		eng, 1, "소환할 열차 선택 (묘지)",
+		func(c: CardData) -> bool: return c.is_train(),
+		func(_c: CardData) -> void: pass,
+		func() -> void: sel_state["cancelled"] = true
+	)
+	_check(gm.visible and gm._selection_mode, "GraveyardModal 선택 모드 열림")
+	_check(gm._grid.get_child_count() == 2, "선택 모드 시 열차 2장만 표시됨")
+	_check(not gm._bar_row.visible, "선택 모드 시 탭/필터 바 숨김")
+	gm.close_modal()
+	_check(bool(sel_state["cancelled"]), "선택 모드 닫기 시 취소 콜백 호출")
 	gm.queue_free()
 
 	# 3. BattleInputController + BattleScene 통합 로딩 검증
@@ -114,7 +130,7 @@ func _run_tests() -> void:
 	_check(battle.sound_mgr.current_bgm_track == "battle_%s" % battle._p1_race_pick, "BattleScene 기본 BGM 트랙 == 선택 종족 전투곡")
 	battle.sound_mgr.play_race_battle_bgm("treelord_elf", 0.0)
 	_check(battle.sound_mgr._bgm_player.stream == bgm_elf, "엘프 종족 선택 시 battle_treelord_elf.wav 재생")
-	battle.sound_mgr.play_race_battle_bgm("pilot_dwarf", 0.0)
+	battle.sound_mgr.play_race_battle_bgm("rail_dwarf", 0.0)
 	_check(battle.sound_mgr._bgm_player.stream == bgm_dwarf, "드워프 종족 선택 시 battle_pilot_dwarf.wav 재생")
 	battle.sound_mgr.play_race_battle_bgm("slaughter_orc", 0.0)
 	_check(battle.sound_mgr._bgm_player.stream == bgm_orc, "오크 종족 선택 시 battle_slaughter_orc.wav 재생")

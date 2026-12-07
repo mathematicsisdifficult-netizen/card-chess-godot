@@ -27,18 +27,13 @@ const KEYWORD_GLOSSARY := {
 	"갈고리처형": "갈고리 처형: 직선 첫 적의 HP+DEF ≤ 내 ATK이면 즉시 처치",
 	"귀환": "귀환(제물소환): 파괴된 대상을 제물로 그 칸에 씨앗 나무(1/1) 제물 소환",
 	"엔트소환": "엔트 소환(제물소환): 아군 고목을 제물로 파괴하고 그 칸에 엔트 제물 소환",
-	"폭주요새융합": "폭주 요새 융합(제물소환): 자신과 기동요새를 제물로 폭주 요새 제물 소환",
 	"수용": "수용: 건물 칸에 아군 유닛이 함께 공존(일반 공격으로부터 보호)",
-	"탑승": "탑승: 기동요새에 유닛이 탑승해 기병 규칙·조종 효과 활성화",
-	"기동요새": "기동요새: 탑승 시 기병 규칙(이동+공격), 미탑승 시 요새 규칙",
-	"조종": "조종: 탑승 기동요새가 이동·공격 기회를 모두 가질 때 턴당 1회 발동",
-	"철거": "철거: 건물 공격 시 추가 피해 부여",
-	"공성": "공성: 건물만 공격 대상으로 지정 가능",
-	"압살": "압살: 적 처치 후 그 칸이 비면 자동으로 전진",
-	"굴착": "굴착: 인접 빈 칸을 지정해 해당 행 번호(1~4)만큼 임시 ATK 획득",
-	"회전": "회전: 이동 기회 1 소모, 상하좌우 인접 모든 카드 공격",
-	"재건설": "재건설: 묘지의 아군 건물을 자기 칸에 특수 소환",
-	"기병": "기병: 이번 턴 먼저 이동해야 공격 가능",
+	"기동": "기동(+n): 유닛이 스스로 일반 이동 성공 시 턴 종료까지 임시 공격력 +n (중첩 가능)",
+	"열차": "열차: 노선(세로/가로) 방향으로 속력(n)만큼 이동, 같은 노선 방향 1칸 공격",
+	"노선전환": "노선 전환: 턴당 1회 열차의 이동 노선을 세로↔가로로 전환",
+	"논스톱": "논스톱: 노선 위 빈 칸으로 돌진하며 경로 장애물을 제물로 잔해 소환, 잔해 수만큼 속력 감소",
+	"잔해": "잔해(0/1): 석상 건물. 철거/차량기지/논스톱으로 소환되며 기지 액티브의 제물로 사용",
+	"철거": "철거(+n): 건물 공격 시 추가 피해 +n, 전투로 건물 파괴 시 그 자리에 잔해 소환",
 	"궁수": "궁수: 8방향 공격. 이동 또는 공격 중 하나만 선택",
 	"마법사": "마법사: 8방향 공격(방어력 무시 효과 피해), 액티브는 행동력 1 소모",
 	"정령": "정령: 8방향 1칸 이동(행동력 1 소모), 공격 불가",
@@ -157,9 +152,8 @@ func show_card(card: CardData, is_on_board: bool = true, partner_card: CardData 
 
 	if partner_card != null and coexist_mode != "":
 		_partner_panel.visible = true
-		var mode_lbl := "탑승" if coexist_mode == "boarding" else "수용"
-		_partner_label.text = "[뒷면 · %s] %s\nATK %d / HP %d/%d / DEF %d\n%s" % [
-			mode_lbl, partner_card.name, partner_card.atk, partner_card.hp, partner_card.max_hp, partner_card.defense, partner_card.effect_text
+		_partner_label.text = "[뒷면 · 수용] %s\nATK %d / HP %d/%d / DEF %d\n%s" % [
+			partner_card.name, partner_card.get_effective_atk(), partner_card.hp, partner_card.max_hp, partner_card.defense, partner_card.effect_text
 		]
 	else:
 		_partner_panel.visible = false
@@ -169,8 +163,11 @@ func show_card(card: CardData, is_on_board: bool = true, partner_card: CardData 
 		lines.append("고유: ATK %d / HP %d / DEF %d" % [card.innate_atk, card.innate_hp, card.innate_defense])
 	if is_on_board:
 		lines.append("남은 이동: %d  |  공격: %d" % [card.move_chances, card.attack_chances])
-		if card.behavior == "rider":
-			lines.append("기병: %s" % ("이동 완료 → 공격 가능!" if card.moved_this_turn else "먼저 이동 필요"))
+		if card.temp_atk > 0:
+			lines.append("기동 임시 ATK: +%d (턴 종료 소멸)" % card.temp_atk)
+		if card.is_train():
+			var axis_txt := "세로(열)" if card.track_axis == "vertical" else "가로(행)"
+			lines.append("열차 노선: %s  |  속력: %d" % [axis_txt, card.speed])
 	_meta_label.text = "\n".join(lines)
 
 	# 키워드 툴팁 자동 수집 (최대 3개)
