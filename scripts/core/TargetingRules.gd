@@ -12,16 +12,19 @@ static func get_valid_play_cells(engine: GameEngine, player: int, card: CardData
 
 	if card.category == CardData.Category.MAGIC:
 		if card.meta.get("magic_type", "") == "summon":
-			# 녹지화: 적 카드가 없는 행의 빈 칸만 지정 가능
+			# 녹지화: 아군이 있고 적 카드가 없는 행의 빈 칸만 지정 가능
 			if str(card.meta.get("space_effect", "")) == "tree_row":
 				for r in GameEngine.ROWS:
 					var has_enemy := false
+					var has_ally := false
 					for c in GameEngine.COLS:
 						var o := engine.get_cell_owner(r, c)
 						if o != 0 and o != player:
 							has_enemy = true
 							break
-					if has_enemy:
+						if o == player:
+							has_ally = true
+					if has_enemy or not has_ally:
 						continue
 					for c in GameEngine.COLS:
 						if engine.is_cell_empty(r, c):
@@ -57,6 +60,10 @@ static func get_valid_play_cells(engine: GameEngine, player: int, card: CardData
 		for r in GameEngine.ROWS:
 			for c in GameEngine.COLS:
 				if kind == "damage":
+					var t := engine.get_card_at(r, c)
+					if t != null and t.owner != player:
+						cells.append(Vector2i(r, c))
+				elif kind == "thunder_dot":
 					var t := engine.get_card_at(r, c)
 					if t != null and t.owner != player:
 						cells.append(Vector2i(r, c))
@@ -145,7 +152,7 @@ static func get_valid_moves(engine: GameEngine, card_id: int) -> Array[Vector2i]
 	if found.is_empty():
 		return moves
 	var card: CardData = found["card"]
-	if card.owner != engine.current_player or card.move_chances <= 0 or card.unboarded_turn == engine.turn_number or int(card.meta.get("summon_move_lock_turn", 0)) == engine.turn_number:
+	if card.owner != engine.current_player or card.move_chances <= 0 or card.unboarded_turn == engine.turn_number or int(card.meta.get("summon_move_lock_turn", 0)) == engine.turn_number or engine.turn_number <= int(card.immobile_until_turn):
 		return moves
 
 	var r: int = found["r"]
@@ -296,7 +303,7 @@ static func explain_cannot_play_card(engine: GameEngine, player: int, card: Card
 	if card.category == CardData.Category.MAGIC:
 		if card.meta.get("magic_type", "") == "summon":
 			if str(card.meta.get("space_effect", "")) == "tree_row":
-				return "주의!: 적 카드가 없는 행의 빈 칸에만 녹지화를 사용할 수 있습니다."
+				return "주의!: 아군이 있고 적 카드가 없는 행의 빈 칸에만 녹지화를 사용할 수 있습니다."
 			return "주의!: 빈 칸에만 소환 마법을 사용할 수 있습니다."
 
 		var kind: String = str(card.meta.get("spell_kind", "damage"))
@@ -306,7 +313,7 @@ static func explain_cannot_play_card(engine: GameEngine, player: int, card: Card
 				if t != null and t.owner == player and t.hp >= t.max_hp:
 					return "주의!: 이미 최대 체력인 아군은 회복할 수 없습니다. (초과 회복 금지)"
 				return "주의!: 체력이 깎인 아군 카드만 회복 대상으로 지정할 수 있습니다."
-			"damage":
+			"damage", "thunder_dot":
 				return "주의!: 적 카드가 있는 칸만 대상으로 지정할 수 있습니다."
 			"destroy_damaged_unit":
 				return "주의!: 체력이 깎인(부상 상태) 적 유닛만 파괴할 수 있습니다."
@@ -377,6 +384,8 @@ static func explain_cannot_board_action(engine: GameEngine, card_id: int, target
 		return "주의!: 수용 해제한 유닛은 이번 턴에 이동할 수 없습니다."
 	if int(card.meta.get("summon_move_lock_turn", 0)) == engine.turn_number:
 		return "주의!: 소환된 정령은 소환된 턴에 이동할 수 없습니다."
+	if engine.turn_number <= int(card.immobile_until_turn):
+		return "주의!: 이동 불가 상태이므로 이동할 수 없습니다."
 	if card.move_chances <= 0:
 		if card.behavior == "archer":
 			return "주의!: 궁수는 한 턴에 이동과 공격 중 하나만 사용할 수 있습니다."

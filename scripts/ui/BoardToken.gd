@@ -29,6 +29,10 @@ var _def_lbl: Label
 var _spd_lbl: Label
 var _move_dot: Panel
 var _atk_dot: Panel
+var _track_arrow_up: Label
+var _track_arrow_down: Label
+var _track_arrow_left: Label
+var _track_arrow_right: Label
 var _pulse_time: float = 0.0
 var _is_lifted: bool = false
 var _lift_base_y: float = 0.0
@@ -205,6 +209,39 @@ func _build_nodes() -> void:
 	_coexist_partner_lbl.visible = false
 	add_child(_coexist_partner_lbl)
 
+	# 7) 열차 노선 방향 화살표 (세로 = 상하 ▲▼, 가로 = 좌우 ◀▶)
+	_track_arrow_up = _make_track_arrow("▲", Color(1.0, 0.86, 0.36))
+	_track_arrow_up.position = Vector2(TOKEN_SIZE.x * 0.5 - 11, -14)
+	add_child(_track_arrow_up)
+
+	_track_arrow_down = _make_track_arrow("▼", Color(1.0, 0.86, 0.36))
+	_track_arrow_down.position = Vector2(TOKEN_SIZE.x * 0.5 - 11, TOKEN_SIZE.y - 4)
+	add_child(_track_arrow_down)
+
+	_track_arrow_left = _make_track_arrow("◀", Color(0.46, 0.96, 0.92))
+	_track_arrow_left.position = Vector2(-15, TOKEN_SIZE.y * 0.5 - 10)
+	add_child(_track_arrow_left)
+
+	_track_arrow_right = _make_track_arrow("▶", Color(0.46, 0.96, 0.92))
+	_track_arrow_right.position = Vector2(TOKEN_SIZE.x - 7, TOKEN_SIZE.y * 0.5 - 10)
+	add_child(_track_arrow_right)
+
+
+func _make_track_arrow(glyph: String, col: Color) -> Label:
+	var lbl := Label.new()
+	lbl.text = glyph
+	lbl.custom_minimum_size = Vector2(22, 18)
+	lbl.size = Vector2(22, 18)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", col)
+	lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.04, 0.98))
+	lbl.add_theme_constant_override("outline_size", 4)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.visible = false
+	return lbl
+
 
 func _make_action_dot(col: Color) -> Panel:
 	var p := Panel.new()
@@ -332,6 +369,16 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 	_move_dot.visible = can_act_now and card_data.move_chances > 0
 	var can_atk_dot := can_act_now and card_data.attack_chances > 0 and eff_atk > 0
 	_atk_dot.visible = can_atk_dot
+
+	# 열차 노선 화살표 갱신
+	var is_train := card_data.is_train()
+	var is_horiz := is_train and card_data.track_axis == "horizontal"
+	var is_vert := is_train and not is_horiz
+	if _track_arrow_up != null:
+		_track_arrow_up.visible = is_vert
+		_track_arrow_down.visible = is_vert
+		_track_arrow_left.visible = is_horiz
+		_track_arrow_right.visible = is_horiz
 
 
 func set_coexist_badge(mode: String, is_flipped: bool) -> void:

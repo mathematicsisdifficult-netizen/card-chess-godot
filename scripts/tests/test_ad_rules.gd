@@ -312,6 +312,10 @@ func _test_treelord_elf_mechanics() -> void:
 	eng.phase = GameEngine.Phase.PLAY
 
 	# 1) 녹지화: 적이 없는 행(2행) 전체에 씨앗 나무 4장 소환
+	var green_ally := CardData._make_template("숲의 사제", CardData.Category.UNIT, "treelord_elf", 0, 3, 0, "mage", "", "")
+	green_ally.id = 700
+	green_ally.owner = 1
+	eng.set_card_at(2, 3, green_ally)
 	var green := CardData._make_template("녹지화", CardData.Category.MAGIC, "treelord_elf", 0, 0, 0, "", "", "", {"magic_type": "summon", "space_effect": "tree_row"})
 	green.id = 701
 	green.owner = 1
@@ -322,7 +326,7 @@ func _test_treelord_elf_mechanics() -> void:
 		var b := eng.get_building_at(2, c)
 		if b != null and b.is_tree() and int(b.meta.get("tree_stage", 0)) == 1:
 			tree_count += 1
-	_assert(tree_count == 4, "Greening summons 4 seed trees across empty row")
+	_assert(tree_count == 3, "Greening summons seed trees across empty cells in ally row")
 
 	# 2) 소유자 턴 시작마다 1단계 성장 (P2 턴에는 미성장, 다음 P1 턴에 묘목 2단계)
 	eng.end_turn() # Turn 2 (P2)
@@ -566,48 +570,85 @@ func _test_treelord_elf_rework() -> void:
 	_assert(wp.hp == 2, "Sun Pulse heals east damaged ally unit by fixed 1")
 	_assert(ally_b_s.hp == 3, "Sun Pulse heals south damaged ally building by fixed 1")
 
-	# 3-B) 바람 정령 액티브: 자신을 제물로 인접(8방) 적에게 자신의 현재 체력만큼 마법 피해
+	# 3-B) 바람 정령 액티브: 자신을 제물로 현재 HP n만큼 적을 n턴 동안 이동 불가 (HP 1일 때는 발동 불가)
 	var ws_eng := GameEngine.new()
 	ws_eng.start_new_game("treelord_elf", "slaughter_orc")
 	ws_eng.phase = GameEngine.Phase.PLAY
 	var ws_ft: CardData = db.create_card_instance("elf_forest_temple", 940, 1)
 	ws_eng.set_card_at(3, 0, ws_ft) # 숲의 사원이 있어도 제물 소비이므로 귀환 미연쇄 확인
 	var ws := CardData.create_wind_spirit(941, 1) # 0/2/0
+	ws_eng._grant_basic_actions(ws)
 	ws_eng.set_card_at(2, 2, ws)
 	var ws_enemy: CardData = db.create_card_instance("orc_double_blade", 942, 2)
 	ws_enemy.defense = 3
 	ws_eng.set_card_at(1, 1, ws_enemy) # 대각선(8방) 적
+	# HP == 1일 때는 발동 불가
+	ws.hp = 1
+	var ws_specs_hp1 := ws_eng.get_active_specs(941)
+	var has_sac_hp1 := false
+	for sp_item1 in ws_specs_hp1:
+		if str(sp_item1["id"]) == "spirit_sacrifice":
+			has_sac_hp1 = true
+	_assert(not has_sac_hp1, "Wind Spirit cannot activate spirit_sacrifice when HP == 1")
+	_assert(ws_eng.get_active_targets(941, "spirit_sacrifice", 1).is_empty(), "Wind Spirit has no sacrifice targets when HP == 1")
+	ws_eng.execute_active(941, "spirit_sacrifice", Vector2i(1, 1))
+	_assert(ws_eng.get_unit_at(2, 2) == ws and ws_enemy.immobile_until_turn == 0, "Wind Spirit sacrifice does nothing at HP == 1")
+	# HP == 2일 때 발동 -> 2턴 동안 이동 불가 (Turn 1 시전 -> Turn 2 종료 시 해제)
+	ws.hp = 2
 	var ws_specs := ws_eng.get_active_specs(941)
 	var has_spirit_sac := false
 	for sp_item in ws_specs:
 		if str(sp_item["id"]) == "spirit_sacrifice":
 			has_spirit_sac = true
-	_assert(has_spirit_sac, "Wind Spirit exposes spirit_sacrifice active when enemy in 8-dir")
+	_assert(has_spirit_sac, "Wind Spirit exposes spirit_sacrifice active when HP >= 2 and enemy in 8-dir")
 	ws_eng.execute_active(941, "spirit_sacrifice", Vector2i(1, 1))
 	_assert(ws_eng.get_unit_at(2, 2) == null and ws_eng.get_building_at(2, 2) == null, "Wind Spirit sacrifices itself as tribute (no return chain)")
-	_assert(ws_enemy.hp == 1 and ws_enemy.defense == 3, "Wind Spirit sacrifice deals current HP (2) as magic damage ignoring DEF")
+	_assert(ws_enemy.hp == 3 and ws_enemy.defense == 3 and int(ws_enemy.immobile_until_turn) == 2, "Wind Spirit sacrifice roots enemy for current HP (2) turns with no damage")
+	ws_eng.end_turn() # Turn 1 (P1) end -> Turn 2 (P2)
+	ws_eng.phase = GameEngine.Phase.PLAY
+	_assert(ws_eng.get_unit_at(1, 1) != null and int(ws_eng.get_unit_at(1, 1).immobile_until_turn) == 2, "Root remains active during Turn 2 (enemy turn)")
+	_assert(ws_eng.get_valid_moves(ws_enemy.id).is_empty(), "Rooted enemy cannot move on its turn")
+	ws_eng.end_turn() # Turn 2 (P2) end -> Turn 3 (P1), root expires
+	var ws_enemy_after: CardData = ws_eng.get_unit_at(1, 1)
+	_assert(ws_enemy_after != null and int(ws_enemy_after.immobile_until_turn) == 0, "Root expires after 2 turns (end of Turn 2)")
 
-	# 4) 바람 사원: 패시브 모든 아군 유닛 기동+1(비중첩 최대 1) + 액티브 지정한 아군 유닛 추가 이동+1 (공격력 기회 미증가)
+	# 4) 바람 사원: 패시브 아군 이동기회+1(비중첩, 소환잠금 우선) + 액티브 지정 아군 기동+1 부여(이번 턴 종료 시 소멸)
 	var wt_eng := GameEngine.new()
 	wt_eng.start_new_game("treelord_elf", "slaughter_orc")
 	wt_eng.phase = GameEngine.Phase.PLAY
 	var wt: CardData = db.create_card_instance("elf_wind_temple", 915, 1)
 	var wt2: CardData = db.create_card_instance("elf_wind_temple", 9150, 1)
 	wt_eng.set_card_at(3, 0, wt)
-	wt_eng.set_card_at(3, 3, wt2) # 바람 사원 2장 배치해도 기동+1 비중첩
+	wt_eng.set_card_at(3, 3, wt2) # 바람 사원 2장 배치해도 이동기회+1 비중첩
 	var mover: CardData = db.create_card_instance("elf_sun_priest", 916, 1)
 	wt_eng._grant_basic_actions(mover)
+	_assert(mover.move_chances == 2, "Wind Temple passive grants +1 move chance to allies (non-stacking)")
+	var locked_sp: CardData = CardData.create_wind_spirit(9161, 1)
+	locked_sp.summoned_turn = wt_eng.turn_number
+	locked_sp.meta["summon_move_lock_turn"] = wt_eng.turn_number
+	wt_eng._grant_basic_actions(locked_sp)
+	_assert(locked_sp.move_chances == 0, "Summon move lock takes priority over Wind Temple passive")
 	wt_eng.set_card_at(2, 1, mover)
-	wt_eng.move_piece(916, 3, 1) # 직교(4방) 1회 이동
-	_assert(mover.temp_atk == 1, "Wind Temple grants momentum +1 max (non-stacking even with 2 Wind Temples)")
+	var wt_specs := wt_eng.get_active_specs(915)
+	var has_mom_grant := false
+	for sp_wt in wt_specs:
+		if str(sp_wt["id"]) == "temple_momentum_grant":
+			has_mom_grant = true
+	_assert(has_mom_grant, "Wind Temple exposes temple_momentum_grant active")
 	var atk_chances_before := mover.attack_chances
-	wt_eng.execute_active(915, "temple_extra_move", Vector2i(3, 1))
-	_assert(mover.move_chances == 1 and mover.attack_chances == atk_chances_before, "Wind Temple active grants +1 move_chances ONLY (not attack_chances)")
-	wt_eng.move_piece(916, 2, 1) # 같은 턴 2회 이동해도 바람 사원 기동+1은 최대 1 유지
-	_assert(mover.temp_atk == 1, "Wind Temple momentum +1 does NOT stack above 1 on multiple moves in same turn")
-	wt_eng.move_piece(916, 3, 1) # (유지용 원위치 불필요, 2,1에서 계속 진행)
+	wt_eng.execute_active(915, "temple_momentum_grant", Vector2i(2, 1))
+	_assert(mover.attack_chances == atk_chances_before and mover.move_chances == 2, "Wind Temple active grants momentum buff (not move/attack chances)")
+	wt_eng.move_piece(916, 3, 1) # 직교(4방) 1회 이동
+	_assert(mover.temp_atk == 1, "Wind Temple active grants momentum +1 on move this turn")
+	wt_eng.move_piece(916, 2, 1) # 같은 턴 2회 이동해도 부여 기동+1은 최대 1 유지
+	_assert(mover.temp_atk == 1, "Wind Temple granted momentum +1 applies once per turn")
+	wt_eng.end_turn() # 이번 턴 종료 시 소멸
+	_assert(mover.temp_atk == 0, "Momentum buff expires at end of turn")
 	wt_eng.clear_slot(2, 1, mover)
 	wt_eng.set_card_at(3, 1, mover)
+	wt_eng.turn_number = 3
+	wt_eng.current_player = 1
+	wt_eng.phase = GameEngine.Phase.PLAY
 
 	# 5) 숲의 사원: 패시브 모든 아군 유닛 귀환 + 액티브 적 카드 귀환 부여(무비용, 중복 불가, 파괴 시 빈 칸이면 아군 씨앗 소환)
 	var ft: CardData = db.create_card_instance("elf_forest_temple", 917, 1)
@@ -628,18 +669,36 @@ func _test_treelord_elf_rework() -> void:
 	var enemy_ret_tree := wt_eng.get_building_at(1, 1)
 	_assert(enemy_ret_tree != null and enemy_ret_tree.is_tree() and enemy_ret_tree.owner == 1, "Marked enemy destroyed on empty cell summons ally seed tree")
 
-	# 6) 천둥: 적 유닛/건물 마법피해 2 (방어력 무시)
+	# 6) 천둥: 적 건물/유닛 지정(공존 시 유닛과 건물 모두 지정), 매 턴 마법피해 1을 3턴 동안 부여 (처치 시 효과 종료)
 	var sp_eng := GameEngine.new()
-	sp_eng.start_new_game("treelord_elf", "slaughter_orc")
+	sp_eng.start_new_game("treelord_elf", "treelord_elf")
 	sp_eng.phase = GameEngine.Phase.PLAY
-	var th_target: CardData = db.create_card_instance("orc_double_blade", 920, 2)
-	th_target.defense = 3
-	sp_eng.set_card_at(1, 0, th_target)
+	var th_b: CardData = db.create_card_instance("elf_wind_temple", 920, 2) # 3/4/0
+	th_b.defense = 3
+	var th_u: CardData = db.create_card_instance("elf_sun_priest", 9201, 2) # 1/3/0
+	th_u.hp = 2 # 2틱 후 사망 확인용
+	th_u.defense = 3
+	sp_eng.set_card_at(1, 0, th_b)
+	sp_eng.set_card_at(1, 0, th_u) # 적 건물+유닛 공존!
 	sp_eng.hands[1].append(thunder)
 	sp_eng.play_card(1, 902, 1, 0)
-	_assert(th_target.hp == 1 and th_target.defense == 3, "Thunder deals 2 magic damage ignoring defense")
+	_assert(int(th_b.meta.get("thunder_dot_turns", 0)) == 3 and int(th_u.meta.get("thunder_dot_turns", 0)) == 3, "Thunder applies 3-turn DoT to BOTH coexisting enemy building and unit")
+	_assert(th_b.hp == 4 and th_u.hp == 2, "Thunder does not deal extra damage on cast")
+	sp_eng.end_turn() # 턴 1 종료 -> 틱 1
+	_assert(th_b.hp == 3 and th_b.defense == 3 and th_u.hp == 1 and th_u.defense == 3, "Thunder tick 1 deals 1 magic damage ignoring DEF to both")
+	sp_eng.end_turn() # 턴 2 종료 -> 틱 2 (유닛 사망 -> 효과 종료)
+	_assert(th_b.hp == 2 and sp_eng.get_unit_at(1, 0) == null, "Thunder tick 2 damages building and kills unit")
+	_assert(not th_u.meta.has("thunder_dot_turns"), "Thunder effect clears when target is destroyed")
+	sp_eng.end_turn() # 턴 3 종료 -> 틱 3 (건물 1HP 생존, 효과 만료)
+	_assert(th_b.hp == 1 and not th_b.meta.has("thunder_dot_turns"), "Thunder tick 3 deals final 1 damage and expires")
+	sp_eng.end_turn() # 턴 4 종료 -> 추가 피해 없음
+	_assert(th_b.hp == 1, "Thunder deals no damage after 3 turns")
 
 	# 7) 태양풍: 필드 위 모든 유닛 대상(건물 제외), 아군 +1 치유 / 적군 -1 마법피해
+	sp_eng.phase = GameEngine.Phase.PLAY
+	var sw_enemy: CardData = db.create_card_instance("orc_double_blade", 9202, 2)
+	sw_enemy.hp = 1
+	sp_eng.set_card_at(1, 2, sw_enemy)
 	var sw_bldg: CardData = db.create_card_instance("elf_wind_temple", 921, 1)
 	sw_bldg.hp = 2 # 건물(태양풍 미적용)
 	sp_eng.set_card_at(3, 0, sw_bldg)
@@ -650,7 +709,7 @@ func _test_treelord_elf_rework() -> void:
 	sp_eng.play_card(1, 903, 0, 0)
 	_assert(sw_ally.hp == 2, "Solar Wind heals ally unit by 1")
 	_assert(sw_bldg.hp == 2, "Solar Wind does NOT heal buildings")
-	_assert(sp_eng.get_unit_at(1, 0) == null, "Solar Wind deals 1 magic damage killing 1-HP enemy unit")
+	_assert(sp_eng.get_unit_at(1, 2) == null, "Solar Wind deals 1 magic damage killing 1-HP enemy unit")
 
 	# 7-B) 태양풍 발동 제한: 적 유닛이 없고 아군 유닛이 모두 최대 체력이면 발동 불가
 	sw_ally.hp = sw_ally.max_hp

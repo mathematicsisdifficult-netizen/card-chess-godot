@@ -12,7 +12,9 @@
       "building_type": "",
       "effect_text": "씨앗 심기(8방 빈 칸)",
       "meta": {
-        "priest_plant_seed": { "label": "씨앗 심기" }
+        "priest_plant_seed": {
+          "label": "씨앗 심기"
+        }
       },
       "art_path": "res://assets/cards/elf_warrior.png",
       "collectible": true
@@ -28,7 +30,11 @@
       "building_type": "",
       "effect_text": "태양 펄스(4방 ±1)",
       "meta": {
-        "priest_sun_pulse": { "damage": 1, "heal": 1, "label": "태양 펄스" }
+        "priest_sun_pulse": {
+          "damage": 1,
+          "heal": 1,
+          "label": "태양 펄스"
+        }
       },
       "art_path": "res://assets/cards/elf_mage.png",
       "collectible": true
@@ -44,7 +50,9 @@
       "building_type": "",
       "effect_text": "정령 소환(8방)",
       "meta": {
-        "priest_spirit_summon": { "label": "정령 소환" }
+        "priest_spirit_summon": {
+          "label": "정령 소환"
+        }
       },
       "art_path": "res://assets/cards/elf_archer.png",
       "collectible": true
@@ -62,7 +70,10 @@
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
-        "sun_temple_beam": { "damage": 1, "heal": 1 }
+        "sun_temple_beam": {
+          "damage": 1,
+          "heal": 1
+        }
       },
       "art_path": "res://assets/cards/elf_fortress.png",
       "collectible": true
@@ -81,7 +92,9 @@
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
         "forest_temple_return_aura": true,
-        "temple_enemy_return_grant": { "label": "귀환 부여" }
+        "temple_enemy_return_grant": {
+          "label": "귀환 부여"
+        }
       },
       "art_path": "res://assets/cards/elf_fortress.png",
       "collectible": true
@@ -95,12 +108,15 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "수용 · 기동+1 · 추가이동+1",
+      "effect_text": "수용 · 아군 이동기회+1 · 기동+1 부여",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
-        "wind_temple_momentum_aura": 1,
-        "temple_extra_move": { "value": 1, "label": "추가 이동 +1" }
+        "wind_temple_move_aura": 1,
+        "temple_momentum_grant": {
+          "label": "기동+1 부여",
+          "value": 1
+        }
       },
       "art_path": "res://assets/cards/elf_fortress.png",
       "collectible": true
@@ -115,7 +131,10 @@
       "behavior": "",
       "building_type": "",
       "effect_text": "공간소환 · 행 전체 씨앗",
-      "meta": { "magic_type": "summon", "space_effect": "tree_row" },
+      "meta": {
+        "magic_type": "summon",
+        "space_effect": "tree_row"
+      },
       "art_path": "res://assets/cards/elf_heal_spell.png",
       "collectible": true
     },
@@ -128,8 +147,13 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "적 유닛·건물 마법피해 2",
-      "meta": { "magic_type": "normal", "spell_kind": "damage", "value": 2 },
+      "effect_text": "적 지정(공존 동시) · 3턴간 매턴 마법피해 1",
+      "meta": {
+        "magic_type": "normal",
+        "spell_kind": "thunder_dot",
+        "value": 1,
+        "duration_turn_ends": 3
+      },
       "art_path": "res://assets/cards/elf_rider.png",
       "collectible": true
     },
@@ -143,7 +167,12 @@
       "behavior": "",
       "building_type": "",
       "effect_text": "모든 유닛 아군+1 · 적-1",
-      "meta": { "magic_type": "normal", "spell_kind": "solar_wind", "damage": 1, "heal": 1 },
+      "meta": {
+        "magic_type": "normal",
+        "spell_kind": "solar_wind",
+        "damage": 1,
+        "heal": 1
+      },
       "art_path": "res://assets/cards/elf_heal_spell.png",
       "collectible": true
     },
@@ -151,13 +180,17 @@
       "card_id": "elf_entlord",
       "name": "엔트로드",
       "category": "unit",
-      "atk": 5,
+      "atk": 1,
       "hp": 5,
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
       "effect_text": "영웅 · 숲의지배 · 제물소환(엔트소환)",
-      "meta": { "hero": true, "forest_lord": true, "ent_summon": true },
+      "meta": {
+        "hero": true,
+        "forest_lord": true,
+        "ent_summon": true
+      },
       "art_path": "res://assets/cards/elf_golem.png",
       "collectible": false
     }

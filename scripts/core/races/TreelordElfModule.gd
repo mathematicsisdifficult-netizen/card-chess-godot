@@ -48,18 +48,19 @@ func collect_active_specs(
 			specs.append({"id": "priest_sun_pulse", "label": "태양 펄스", "steps": 0})
 
 	# 사원 액티브 (무비용, 턴당 1회)
-	if card.meta.has("temple_extra_move") and not card.active_used_this_turn:
-		if not engine.get_active_targets(card.id, "temple_extra_move", 1).is_empty():
-			specs.append({"id": "temple_extra_move", "label": "추가 이동 +1", "steps": 1})
+	if card.meta.has("temple_momentum_grant") and not card.active_used_this_turn:
+		if not engine.get_active_targets(card.id, "temple_momentum_grant", 1).is_empty():
+			var m_label: String = str(card.meta["temple_momentum_grant"].get("label", "기동+1 부여"))
+			specs.append({"id": "temple_momentum_grant", "label": m_label, "steps": 1})
 
 	if card.meta.has("temple_enemy_return_grant") and not card.active_used_this_turn:
 		if not engine.get_active_targets(card.id, "temple_enemy_return_grant", 1).is_empty():
 			specs.append({"id": "temple_enemy_return_grant", "label": "귀환 부여", "steps": 1})
 
-	# 바람 정령: 자신을 제물로 적에게 자신의 현재 체력만큼 마법 피해
-	if (card.meta.has("spirit_sacrifice") or bool(card.meta.get("is_wind_spirit", false))) and not card.active_used_this_turn and card.hp > 0:
+	# 바람 정령: 자신을 제물로 현재 HP n만큼 적을 n턴 동안 이동 불가 상태로 만듦 (HP 1일 때는 발동 불가)
+	if (card.meta.has("spirit_sacrifice") or bool(card.meta.get("is_wind_spirit", false))) and not card.active_used_this_turn and card.hp > 1:
 		if not engine.get_active_targets(card.id, "spirit_sacrifice", 1).is_empty():
-			specs.append({"id": "spirit_sacrifice", "label": "정령 희생 (%d피해)" % card.hp, "steps": 1})
+			specs.append({"id": "spirit_sacrifice", "label": "정령 희생 (%d턴 이동불가)" % card.hp, "steps": 1})
 
 	# 엔트로드: 엔트 소환 (행동력 1 소모)
 	if bool(card.meta.get("ent_summon", false)) and not card.active_used_this_turn and has_full_action:
@@ -84,6 +85,18 @@ func get_active_targets(
 	var cells: Array[Vector2i] = []
 	match active_id:
 		"priest_spirit_summon":
+			# 바람 정령 최대 소환 수 = 아군 바람의 사제 수
+			var priest_count := 0
+			var spirit_count := 0
+			for tr in GameEngine.ROWS:
+				for tc in GameEngine.COLS:
+					for occ in engine.get_cards_at(tr, tc):
+						if occ.owner == card.owner and occ.meta.has("priest_spirit_summon"):
+							priest_count += 1
+						if occ.owner == card.owner and bool(occ.meta.get("is_wind_spirit", false)):
+							spirit_count += 1
+			if spirit_count >= priest_count:
+				return {"handled": true, "cells": cells}
 			for d in GameEngine.DIR_8:
 				var nr: int = r + d.x
 				var nc: int = c + d.y
@@ -102,7 +115,7 @@ func get_active_targets(
 					cells.append(Vector2i(nr, nc))
 			return {"handled": true, "cells": cells}
 
-		"temple_extra_move":
+		"temple_momentum_grant":
 			for tr in GameEngine.ROWS:
 				for tc in GameEngine.COLS:
 					var u := engine.get_unit_at(tr, tc)
@@ -119,6 +132,8 @@ func get_active_targets(
 			return {"handled": true, "cells": cells}
 
 		"spirit_sacrifice":
+			if card.hp <= 1:
+				return {"handled": true, "cells": cells}
 			for d in GameEngine.DIR_8:
 				var nr: int = r + d.x
 				var nc: int = c + d.y
@@ -146,6 +161,18 @@ func execute_active(
 	match active_id:
 		"priest_spirit_summon":
 			if card.active_used_this_turn or card.move_chances < 1 or card.attack_chances < 1 or not engine.get_active_targets(card.id, active_id, 1).has(t1):
+				return {"handled": true, "events": events}
+			# 최대 소환 수 재검증: 바람 정령 수 < 바람의 사제 수
+			var priest_count2 := 0
+			var spirit_count2 := 0
+			for tr2 in GameEngine.ROWS:
+				for tc2 in GameEngine.COLS:
+					for occ2 in engine.get_cards_at(tr2, tc2):
+						if occ2.owner == card.owner and occ2.meta.has("priest_spirit_summon"):
+							priest_count2 += 1
+						if occ2.owner == card.owner and bool(occ2.meta.get("is_wind_spirit", false)):
+							spirit_count2 += 1
+			if spirit_count2 >= priest_count2:
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
 			card.move_chances -= 1
@@ -202,16 +229,18 @@ func execute_active(
 						}))
 			return {"handled": true, "events": events}
 
-		"temple_extra_move":
+		"temple_momentum_grant":
 			if card.active_used_this_turn or not engine.get_active_targets(card.id, active_id, 1).has(t1):
 				return {"handled": true, "events": events}
 			var u := engine.get_unit_at(t1.x, t1.y)
 			if u == null or u.owner != card.owner:
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
-			var val: int = int(card.meta["temple_extra_move"].get("value", 1))
-			u.move_chances += val
-			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": u, "stat": "move", "amount": val, "r": t1.x, "c": t1.y, "emerald_wave": true}))
+			var val: int = maxi(1, int(card.meta.get("temple_momentum_grant", {}).get("value", 1)))
+			u.meta["momentum_bonus"] = maxi(int(u.meta.get("momentum_bonus", 0)), val)
+			u.meta["momentum_bonus_turn"] = engine.turn_number
+			u.meta.erase("momentum_bonus_used_turn")
+			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": u, "stat": "momentum", "amount": val, "r": t1.x, "c": t1.y, "emerald_wave": true}))
 			return {"handled": true, "events": events}
 
 		"temple_enemy_return_grant":
@@ -226,21 +255,25 @@ func execute_active(
 			return {"handled": true, "events": events}
 
 		"spirit_sacrifice":
-			if card.active_used_this_turn or card.hp <= 0 or not engine.get_active_targets(card.id, active_id, 1).has(t1):
+			if card.active_used_this_turn or card.hp <= 1 or not engine.get_active_targets(card.id, active_id, 1).has(t1):
 				return {"handled": true, "events": events}
 			var target := engine.get_card_at(t1.x, t1.y)
 			if target == null or target.owner == card.owner:
 				return {"handled": true, "events": events}
-			var dmg: int = maxi(0, card.hp)
+			var turns: int = card.hp
 			var spirit_owner: int = card.owner
 			card.active_used_this_turn = true
 			events.append(GameEvent.make(GameEvent.Type.SPELL_CAST, {
 				"player": spirit_owner, "card": card,
 				"from_r": r, "from_c": c, "target_r": t1.x, "target_c": t1.y,
-				"spell_kind": "damage", "fx_tag": "spirit_sacrifice",
+				"spell_kind": "root", "fx_tag": "spirit_sacrifice",
 			}))
 			events.append_array(engine.execute_tribute(card, r, c, spirit_owner))
-			events.append_array(engine._apply_damage(target, dmg, t1.x, t1.y, true, card, false))
+			var until_turn: int = engine.turn_number + turns - 1
+			target.immobile_until_turn = maxi(int(target.immobile_until_turn), until_turn)
+			events.append(GameEvent.make(GameEvent.Type.BUFF, {
+				"card": target, "stat": "immobile", "amount": turns, "r": t1.x, "c": t1.y, "until_turn": until_turn,
+			}))
 			return {"handled": true, "events": events}
 
 		"ent_summon":

@@ -251,18 +251,19 @@ func get_effective_speed(card: CardData, _r: int, _c: int) -> int:
 		return 0
 	var total: int = card.speed
 	if card.track_axis == "vertical" and not bool(card.meta.get("express_train", false)):
-		if _has_ally_card_with_meta(card.owner, "fuel_speed_aura"):
-			total += 1
+		total += _count_ally_cards_with_meta(card.owner, "fuel_speed_aura")
 	return maxi(0, total)
 
 
-## 유닛의 유효 기동(+n) 계산 (카드 자체 momentum + 필드 아군 바람 사원 오라 최대 +1)
+## 유닛의 유효 기동(+n) 계산 (카드 자체 momentum + 바람 사원 부여 기동)
 func get_effective_momentum(card: CardData) -> int:
 	if card == null or card.category != CardData.Category.UNIT:
 		return 0
 	var total: int = int(card.meta.get("momentum", 0))
 	if _has_ally_card_with_meta(card.owner, "wind_temple_momentum_aura"):
 		total += 1
+	if int(card.meta.get("momentum_bonus_turn", -1)) == turn_number and int(card.meta.get("momentum_bonus_used_turn", -1)) != turn_number:
+		total += maxi(0, int(card.meta.get("momentum_bonus", 0)))
 	return maxi(0, total)
 
 
@@ -386,7 +387,7 @@ func _grant_basic_actions(card: CardData) -> void:
 		card.attack_chances = 0
 		return
 	if card.category == CardData.Category.UNIT:
-		card.move_chances = 1
+		card.move_chances = 0 if int(card.meta.get("summon_move_lock_turn", 0)) == turn_number else 1
 		card.attack_chances = 0 if card.behavior == "spirit" else 1
 	elif card.category == CardData.Category.BUILDING:
 		match card.building_type:
@@ -403,6 +404,12 @@ func _grant_basic_actions(card: CardData) -> void:
 		card.move_chances = 0
 		card.attack_chances = 0
 
+	# 바람 사원 패시브 오라: 아군 유닛 이동기회 +1 (소환턴 이동잠금 우선)
+	if card.category == CardData.Category.UNIT and card.hero_summon_lock_turn != turn_number \
+		and int(card.meta.get("summon_move_lock_turn", 0)) != turn_number \
+		and _has_ally_card_with_meta(card.owner, "wind_temple_move_aura"):
+		card.move_chances += 1
+
 
 func _clear_all_action_chances() -> void:
 	for r in ROWS:
@@ -413,6 +420,9 @@ func _clear_all_action_chances() -> void:
 				card.moved_this_turn = false
 				card.temp_atk = 0
 				card.pending_attack_boost = 0
+				card.meta.erase("momentum_bonus")
+				card.meta.erase("momentum_bonus_turn")
+				card.meta.erase("momentum_bonus_used_turn")
 
 
 func _alloc_id() -> int:
@@ -430,11 +440,21 @@ func _has_ally_card_with_meta(player: int, meta_key: String) -> bool:
 	return false
 
 
+func _count_ally_cards_with_meta(player: int, meta_key: String) -> int:
+	var cnt := 0
+	for r in ROWS:
+		for c in COLS:
+			for card in get_cards_at(r, c):
+				if card.owner == player and bool(card.meta.get(meta_key, false)):
+					cnt += 1
+	return cnt
+
+
 func _sync_hero_auras() -> void:
 	for p in [1, 2]:
 		var aura_bonus: int = 0
-		var has_fuel_atk := false
-		var has_maint_def := false
+		var fuel_atk_count := 0
+		var maint_def_count := 0
 		for r in ROWS:
 			for c in COLS:
 				for h in get_cards_at(r, c):
@@ -443,9 +463,9 @@ func _sync_hero_auras() -> void:
 					if int(h.meta.get("hero_maxhp_aura", 0)) > 0:
 						aura_bonus += int(h.meta["hero_maxhp_aura"])
 					if int(h.meta.get("fuel_atk_aura", 0)) > 0:
-						has_fuel_atk = true
+						fuel_atk_count += int(h.meta.get("fuel_atk_aura", 0))
 					if int(h.meta.get("maintenance_def_aura", 0)) > 0:
-						has_maint_def = true
+						maint_def_count += int(h.meta.get("maintenance_def_aura", 0))
 		for r in ROWS:
 			for c in COLS:
 				for card in get_cards_at(r, c):
@@ -458,21 +478,24 @@ func _sync_hero_auras() -> void:
 						card.hp = mini(card.hp, card.max_hp)
 						card.hero_aura_hp_bonus = target_bonus
 
-					# 철거광 드워프 태세 오라: 세로(급유기지 ATK+1) / 가로(정비기지 DEF+1, 비누적)
+					# 철거포 드워프 자세 오라: 세로(급유기지 ATK+N, 중첩) / 가로(정비기지 DEF+N, 중첩) / 차량기지는 제외
 					if card.is_train():
-						var want_atk: int = 1 if (has_fuel_atk and card.track_axis == "vertical") else 0
+						var want_atk: int = fuel_atk_count if card.track_axis == "vertical" else 0
 						var diff_atk: int = want_atk - card.track_atk_aura
 						if diff_atk != 0:
 							card.atk = maxi(0, card.atk + diff_atk)
 							card.track_atk_aura = want_atk
 
-						if has_maint_def and card.track_axis == "horizontal":
-							if card.maintenance_def_bonus < 1 and card.maintenance_def_broken_turn != turn_number:
-								card.defense += 1
-								card.maintenance_def_bonus = 1
-						elif card.maintenance_def_bonus > 0:
-							card.defense = maxi(0, card.defense - card.maintenance_def_bonus)
-							card.maintenance_def_bonus = 0
+						var want_def_bonus: int = maint_def_count if card.track_axis == "horizontal" else 0
+						var diff_def: int = want_def_bonus - card.maintenance_def_bonus
+						if diff_def > 0:
+							# 같은 턴에 방어가 깨졌으면 재생하지 않음 (무한 재생 방지)
+							if card.maintenance_def_broken_turn != turn_number:
+								card.defense += diff_def
+								card.maintenance_def_bonus = want_def_bonus
+						elif diff_def < 0:
+							card.defense = maxi(0, card.defense + diff_def)
+							card.maintenance_def_bonus = want_def_bonus
 
 
 ## 드로우 단계
@@ -565,6 +588,28 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 		# 일반 마법
 		graveyard[player].append(card)
 		var val: int = int(card.meta.get("value", 2))
+
+		# 천둥: 적 건물/유닛 지정(공존 시 유닛과 건물 모두 지정) → 매 턴 종료마다 마법 피해 1을 3턴 동안 부여
+		if kind == "thunder_dot":
+			var dot_turns: int = maxi(1, int(card.meta.get("duration_turn_ends", 3)))
+			var dot_dmg: int = maxi(1, val)
+			var targets: Array[CardData] = []
+			var u := get_unit_at(target_r, target_c)
+			var b := get_building_at(target_r, target_c)
+			if b != null and b.owner != player:
+				targets.append(b)
+			if u != null and u.owner != player and (b == null or u.id != b.id):
+				targets.append(u)
+			events.append(GameEvent.make(GameEvent.Type.SPELL_CAST, {
+				"player": player, "card": card, "target_r": target_r, "target_c": target_c, "spell_kind": kind,
+			}))
+			for t in targets:
+				t.meta["thunder_dot_turns"] = maxi(int(t.meta.get("thunder_dot_turns", 0)), dot_turns)
+				t.meta["thunder_dot_damage"] = dot_dmg
+				events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": t, "stat": "thunder_dot", "amount": dot_turns, "r": target_r, "c": target_c}))
+			events.append_array(_check_capture_victory())
+			return events
+
 		events.append(GameEvent.make(GameEvent.Type.SPELL_CAST, {
 			"player": player, "card": card, "target_r": target_r, "target_c": target_c, "spell_kind": kind,
 		}))
@@ -669,22 +714,28 @@ func move_piece(card_id: int, to_r: int, to_c: int) -> Array[GameEvent]:
 			move_payload["host_tree_id"] = host_at.id
 	events.append(GameEvent.make(GameEvent.Type.MOVE, move_payload))
 
-	# 기동(+n) (momentum): 유닛이 스스로 일반 이동 성공 시 임시 공격력 +n (턴 종료 소멸)
-	# - 카드 고유 기동: 이동마다 적용
-	# - 바람 사원 오라 기동(+1): 비중첩, 턴당 최대 +1만 적용
+	# 기동(+n): 유닛이 일반 이동에 성공하면 이번 턴 임시 공격력 +n (턴 종료 시 소멸)
+	# - 카드 고유 momentum
+	# - (구) 바람 사원 오라 wind_temple_momentum_aura: 턴당 1회 +1
+	# - 바람 사원 액티브 부여(momentum_bonus_turn): 턴당 1회 +N
 	if card.category == CardData.Category.UNIT:
 		var base_mom: int = int(card.meta.get("momentum", 0))
 		var wind_mom: int = 0
 		if _has_ally_card_with_meta(card.owner, "wind_temple_momentum_aura") and int(card.meta.get("wind_momentum_turn", 0)) != turn_number:
 			wind_mom = 1
 			card.meta["wind_momentum_turn"] = turn_number
-		var mom: int = base_mom + wind_mom
+		var bonus_mom: int = 0
+		if int(card.meta.get("momentum_bonus_turn", -1)) == turn_number and int(card.meta.get("momentum_bonus_used_turn", -1)) != turn_number:
+			bonus_mom = maxi(0, int(card.meta.get("momentum_bonus", 0)))
+			card.meta["momentum_bonus_used_turn"] = turn_number
+		var mom: int = base_mom + wind_mom + bonus_mom
 		if mom > 0:
 			card.temp_atk += mom
 			events.append(GameEvent.make(GameEvent.Type.BUFF, {
 				"card": card, "stat": "atk", "amount": mom, "r": to_r, "c": to_c,
+				"momentum": true,
 			}))
-
+	_sync_hero_auras()
 	events.append_array(_check_capture_victory())
 	return events
 
@@ -857,6 +908,10 @@ func _destroy_card_directly(
 	tribute_ctx: Dictionary = {}
 ) -> Array[GameEvent]:
 	var events: Array[GameEvent] = []
+	# 처치 시 지속 상태이상(천둥 DoT, 이동 불가) 즉시 종료
+	target.meta.erase("thunder_dot_turns")
+	target.meta.erase("thunder_dot_damage")
+	target.immobile_until_turn = 0
 	clear_slot(r, c, target)
 	graveyard[target.owner].append(target)
 
@@ -1075,6 +1130,41 @@ func end_turn() -> Array[GameEvent]:
 					b.max_hp += 1
 					b.hp += 1
 					events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": b, "stat": "max_hp", "amount": 1, "r": r, "c": c}))
+
+	# 턴 종료 틱(모든 플레이어 턴 공통): 천둥 DoT (매 턴 종료 시 마법 피해 1, 대상 처치 시 종료)
+	for r in ROWS:
+		for c in COLS:
+			var cards_here := get_cards_at(r, c)
+			for t in cards_here:
+				if get_building_at(r, c) != t and get_unit_at(r, c) != t:
+					continue
+				var ticks: int = int(t.meta.get("thunder_dot_turns", 0))
+				if ticks <= 0:
+					continue
+				var dot_dmg: int = maxi(1, int(t.meta.get("thunder_dot_damage", 1)))
+				events.append_array(_apply_damage(t, dot_dmg, r, c, true, null, false))
+				# 피해로 처치되었으면 _destroy_card_directly에서 효과 종료됨; 생존 시 잔여 턴 감소
+				if get_building_at(r, c) == t or get_unit_at(r, c) == t:
+					var left := ticks - 1
+					if left > 0:
+						t.meta["thunder_dot_turns"] = left
+					else:
+						t.meta.erase("thunder_dot_turns")
+						t.meta.erase("thunder_dot_damage")
+						events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": t, "stat": "thunder_dot", "amount": 0, "r": r, "c": c, "expired": true}))
+	# 이동불가(바람 정령) 만료 체크: 모든 플레이어 턴 종료 기준, turn_number >= immobile_until_turn 이면 해제
+	for r in ROWS:
+		for c in COLS:
+			for t2 in get_cards_at(r, c):
+				var imm_until: int = int(t2.immobile_until_turn)
+				if imm_until > 0 and turn_number >= imm_until:
+					t2.immobile_until_turn = 0
+					events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": t2, "stat": "immobile", "amount": 0, "r": r, "c": c, "expired": true}))
+
+	_sync_hero_auras()
+	events.append_array(_check_capture_victory())
+	if is_game_over:
+		return events
 
 	_clear_all_action_chances()
 

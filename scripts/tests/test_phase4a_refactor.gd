@@ -108,6 +108,18 @@ func _run_tests() -> void:
 	battle._overlays._grave_modal.close_modal()
 	_check(not battle._overlays.is_blocking_input(), "묘지 모달 닫힘 시 입력 차단 해제됨")
 
+	# 3-b. 열차 노선 방향 화살표(▲▼ / ◀▶) 표시 검증
+	var tok_card: CardData = db.create_card_instance("dwarf_armored_train", 9201, 1)
+	var tok := BoardToken.new()
+	tok.setup(tok_card, Vector2i(3, 1))
+	root.add_child(tok)
+	await process_frame
+	_check(tok._track_arrow_up.visible and tok._track_arrow_down.visible and not tok._track_arrow_left.visible, "세로 노선 열차는 상하(▲▼) 화살표 표시")
+	tok_card.track_axis = "horizontal"
+	tok.refresh()
+	_check(tok._track_arrow_left.visible and tok._track_arrow_right.visible and not tok._track_arrow_up.visible, "가로 노선 열차는 좌우(◀▶) 화살표 표시")
+	tok.queue_free()
+
 	# 4. 신규 에셋(.import 포함) 및 로비/전투/영웅 BGM & 엘프 VFX 실제 로드 검증
 	_check(ResourceLoader.exists("res://assets/cards/elf_golem.png"), "엔트로드(elf_golem.png) 리소스 임포트 완료")
 	_check(load("res://assets/cards/elf_golem.png") is Texture2D, "엔트로드 텍스처 로드 성공")

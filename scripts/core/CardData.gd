@@ -98,6 +98,7 @@ var speed: int = 0 # 열차 속력(n)
 var maintenance_def_bonus: int = 0 # 정비기지 가로 태세 비누적 방어력+1 추적
 var maintenance_def_broken_turn: int = -1 # 같은 턴 내 방어력 무한 재생 방지
 var track_atk_aura: int = 0 # 급유기지 세로 태세 ATK+1 오라 추적
+var immobile_until_turn: int = 0 # 이동 불가 유지 턴(turn_number <= immobile_until_turn 동안 이동 불가)
 
 # 3~4단계 아트워크/사운드 연결용 메타데이터
 var art_path: String = ""
@@ -154,6 +155,7 @@ func clone_runtime() -> CardData:
 	c.maintenance_def_bonus = maintenance_def_bonus
 	c.maintenance_def_broken_turn = maintenance_def_broken_turn
 	c.track_atk_aura = track_atk_aura
+	c.immobile_until_turn = immobile_until_turn
 	return c
 
 
@@ -298,7 +300,7 @@ static func create_wind_spirit(new_id: int, new_owner: int) -> CardData:
 		"treelord_elf",
 		0, 2, 0,
 		"spirit", "",
-		"정령 · 8방 · 제물(현재HP피해)",
+		"정령 · 8방 · 제물(현재HP턴 이동불가, HP1 불가)",
 		{"is_wind_spirit": true, "spirit_sacrifice": {"label": "정령 희생"}},
 		"res://assets/cards/elf_heal_spell.png"
 	)

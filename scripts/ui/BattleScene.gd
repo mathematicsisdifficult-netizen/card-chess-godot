@@ -1004,7 +1004,7 @@ func _handle_event(ev: GameEvent) -> void:
 				_trigger_emerald_wave()
 				FloatingText.spawn(_vfx_layer, from_pos + Vector2(0, -24), "바람 정령 희생!", Color(0.56, 0.98, 0.82), 22)
 				await vfx_mgr.play_projectile(from_pos, target_pos, Color(0.44, 0.98, 0.78), _dur(0.24))
-				_push_history("💨", "[%s] 바람 정령 희생 → 마법 피해" % ("P1" if p == 1 else "P2"), Color(0.46, 0.94, 0.76))
+				_push_history("💨", "[%s] 바람 정령 희생 → 이동 불가" % ("P1" if p == 1 else "P2"), Color(0.46, 0.94, 0.76))
 			else:
 				var from_pos := Vector2(size.x * 0.5, size.y * 0.85 if p == 1 else size.y * 0.12)
 				sound_mgr.play_sfx("magic_cast", 0.05)
@@ -1141,6 +1141,23 @@ func _handle_event(ev: GameEvent) -> void:
 				"move":
 					label = "추가 이동 +%d" % amount
 					text_col = Color(0.54, 0.96, 0.78)
+				"momentum":
+					label = "기동 +%d" % amount
+					text_col = Color(0.54, 0.96, 0.78)
+				"immobile":
+					if bool(ev.payload.get("expired", false)):
+						label = "이동 불가 해제"
+						text_col = Color(0.76, 0.92, 1.0)
+					else:
+						label = "이동 불가 (%d턴)" % amount
+						text_col = Color(0.48, 0.88, 1.0)
+				"thunder_dot":
+					if bool(ev.payload.get("expired", false)):
+						label = "천둥 종료"
+						text_col = Color(0.78, 0.78, 0.92)
+					else:
+						label = "천둥 (%d턴)" % amount
+						text_col = Color(0.96, 0.84, 0.34)
 				"return": label = "귀환 부여!"
 				"enemy_return":
 					label = "귀환 낙인!"
