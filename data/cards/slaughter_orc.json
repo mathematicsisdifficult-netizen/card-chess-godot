@@ -3,7 +3,7 @@
   "cards": [
     {
       "card_id": "orc_double_blade",
-      "name": "double blade",
+      "name": "쌍날 전사",
       "category": "unit",
       "atk": 3,
       "hp": 3,
@@ -17,7 +17,7 @@
     },
     {
       "card_id": "orc_wolf_hunter",
-      "name": "wolf rider",
+      "name": "늑대 기수",
       "category": "unit",
       "atk": 0,
       "hp": 2,
@@ -40,7 +40,7 @@
       "building_type": "",
       "effect_text": "궁수 · 택1 · 도살",
       "meta": { "slaughter": true },
-      "art_path": "res://assets/cards/orc_archer.png",
+      "art_path": "res://assets/cards/orc_hook_thrower.png",
       "collectible": true
     },
     {
@@ -53,8 +53,8 @@
       "behavior": "",
       "building_type": "statue",
       "effect_text": "석상 · 제물:해체(ATK)",
-      "meta": { "butcher_dismantle": { "stat": "atk", "label": "해체(ATK)" } },
-      "art_path": "res://assets/cards/orc_fortress.png",
+      "meta": { "butcher_dismantle": { "stat": "atk", "label": "해체(ATK+)" } },
+      "art_path": "res://assets/cards/orc_wolf_butcher.png",
       "collectible": true
     },
     {
@@ -67,7 +67,7 @@
       "behavior": "",
       "building_type": "statue",
       "effect_text": "석상 · 제물:해체(최대HP)",
-      "meta": { "butcher_dismantle": { "stat": "max_hp", "label": "해체(최대HP)" } },
+      "meta": { "butcher_dismantle": { "stat": "max_hp", "label": "해체(최대HP+)" } },
       "art_path": "res://assets/cards/orc_fortress.png",
       "collectible": true
     },
@@ -82,7 +82,7 @@
       "building_type": "statue",
       "effect_text": "석상 · 제물소환(아군사망→고기)",
       "meta": { "slaughter_on_ally_death": true },
-      "art_path": "res://assets/cards/orc_fortress.png",
+      "art_path": "res://assets/cards/orc_orc_butcher.png",
       "collectible": true
     },
     {
@@ -96,7 +96,7 @@
       "building_type": "",
       "effect_text": "부상 적 유닛 파괴",
       "meta": { "magic_type": "normal", "spell_kind": "destroy_damaged_unit" },
-      "art_path": "res://assets/cards/orc_fire_strike.png",
+      "art_path": "res://assets/cards/orc_gutting.png",
       "collectible": true
     },
     {

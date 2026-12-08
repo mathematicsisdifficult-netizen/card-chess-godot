@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://chc1rqnofdqfj"
+path="res://.godot/imported/1~2초 건물 파괴 효과 후보.mp3-5f829a5262d7ba076cf9122e3c1fac03.mp3str"
+
+[deps]
+
+source_file="res://게임 브금/1~2초 건물 파괴 효과 후보.mp3"
+dest_files=["res://.godot/imported/1~2초 건물 파괴 효과 후보.mp3-5f829a5262d7ba076cf9122e3c1fac03.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

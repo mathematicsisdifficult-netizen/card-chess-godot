@@ -39,8 +39,8 @@ const STAGES: Array[Dictionary] = [
 		"subtitle": "트리로드 엘프 핵심 기믹",
 		"p1_race": "treelord_elf",
 		"p2_race": "slaughter_orc",
-		"goal": "녹지화 마법을 적이 없는 행(3행)에 시전하여 빈 칸 전체에 아군 '나무(씨앗)'를 소환하세요.",
-		"hint": "하단 손패의 '녹지화' 마법을 적이 없는 3행의 초록색 빈 칸으로 드래그해 시전하세요.",
+		"goal": "아군이 있고 적이 없는 행(3행)에 녹지화 마법을 시전하여 빈 칸 전체에 아군 '나무(씨앗)'를 소환하세요.",
+		"hint": "하단 손패의 '녹지화' 마법을 아군 숲의 사제가 있는 3행의 초록색 빈 칸으로 드래그해 시전하세요.",
 	},
 ]
 
@@ -118,7 +118,11 @@ static func setup_stage(engine: GameEngine, stage_idx: int) -> Array[GameEvent]:
 			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": 2, "card": enemy, "r": 1, "c": 1}))
 
 		3:
-			# Stage 4: 적이 없는 2행에 녹지화 시전 → 4칸 씨앗 나무 소환
+			# Stage 4: 아군이 있고 적이 없는 2행에 녹지화 시전 → 빈 3칸에 씨앗 나무 소환
+			var ally_priest: CardData = _alloc_card(engine, db, "elf_forest_priest", 1)
+			_place_direct(engine, ally_priest, 2, 0)
+			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": 1, "card": ally_priest, "r": 2, "c": 0}))
+
 			var enemy2: CardData = _alloc_card(engine, db, "orc_double_blade", 2)
 			_place_direct(engine, enemy2, 0, 1)
 			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": 2, "card": enemy2, "r": 0, "c": 1}))
@@ -147,13 +151,13 @@ static func check_objective(engine: GameEngine, stage_idx: int) -> bool:
 			var deb: CardData = engine.get_building_at(1, 1)
 			return deb != null and deb.owner == 1 and deb.is_debris()
 		3:
-			# 2행 전체에 아군 씨앗 나무 4장 소환
+			# 2행 빈 칸 전체(3칸)에 아군 씨앗 나무 소환
 			var tree_cnt := 0
 			for c in GameEngine.COLS:
 				var b3: CardData = engine.get_building_at(2, c)
 				if b3 != null and b3.owner == 1 and b3.is_tree():
 					tree_cnt += 1
-			return tree_cnt >= 4
+			return tree_cnt >= 3
 		_:
 			return false
 

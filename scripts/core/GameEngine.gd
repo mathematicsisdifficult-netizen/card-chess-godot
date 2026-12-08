@@ -13,7 +13,7 @@ const TRIBUTE_PRIORITY_ACTIVE := 100
 const TRIBUTE_PRIORITY_CARD_PASSIVE := 50
 const TRIBUTE_PRIORITY_FIELD_PASSIVE := 25
 
-const DIR_ORTHO: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+const DIR_ORTHO: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const DIR_4: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const DIR_8: Array[Vector2i] = [
 	Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
@@ -23,6 +23,7 @@ const DIR_8: Array[Vector2i] = [
 enum Phase { DRAW, PLAY }
 
 var turn_number: int = 1
+var first_player: int = 1
 var current_player: int = 1
 var phase: Phase = Phase.DRAW
 
@@ -57,6 +58,7 @@ func _targeting_rules() -> GDScript:
 func clone_state() -> GameEngine:
 	var copy := GameEngine.new()
 	copy.turn_number = turn_number
+	copy.first_player = first_player
 	copy.current_player = current_player
 	copy.phase = phase
 	copy.winner = winner
@@ -97,11 +99,11 @@ func clone_state() -> GameEngine:
 	return copy
 
 
-func start_new_game(p1_race: String = "slaughter_orc", p2_race: String = "treelord_elf") -> Array[GameEvent]:
+func start_new_game(p1_race: String = "slaughter_orc", p2_race: String = "treelord_elf", starting_player: int = 1) -> Array[GameEvent]:
 	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
 	var p1_ids: Array = db.get_default_deck_ids(p1_race)
 	var p2_ids: Array = db.get_default_deck_ids(p2_race)
-	return start_new_game_with_decks(p1_ids, p2_ids, p1_race, p2_race)
+	return start_new_game_with_decks(p1_ids, p2_ids, p1_race, p2_race, starting_player)
 
 
 ## 커스텀 덱(카드 ID 리스트)으로 대전 시작 — Phase 4 덱 빌더 연동용
@@ -109,13 +111,15 @@ func start_new_game_with_decks(
 	p1_deck_ids: Array,
 	p2_deck_ids: Array,
 	p1_race: String = "slaughter_orc",
-	p2_race: String = "treelord_elf"
+	p2_race: String = "treelord_elf",
+	starting_player: int = 1
 ) -> Array[GameEvent]:
 	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
 	var events: Array[GameEvent] = []
 	_next_id_ref = [1]
 	turn_number = 1
-	current_player = 1
+	first_player = 2 if starting_player == 2 else 1
+	current_player = first_player
 	phase = Phase.DRAW
 	winner = 0
 	is_game_over = false
@@ -139,7 +143,11 @@ func start_new_game_with_decks(
 	hands = {1: [], 2: []}
 	graveyard = {1: [], 2: []}
 
-	events.append(GameEvent.make(GameEvent.Type.GAME_START, {"p1_race": p1_race, "p2_race": p2_race}))
+	events.append(GameEvent.make(GameEvent.Type.GAME_START, {
+		"p1_race": p1_race,
+		"p2_race": p2_race,
+		"first_player": first_player,
+	}))
 
 	for p in [1, 2]:
 		for cat in [CardData.Category.UNIT, CardData.Category.BUILDING, CardData.Category.MAGIC]:
@@ -1194,7 +1202,7 @@ func end_turn() -> Array[GameEvent]:
 		return events
 
 	turn_number += 1
-	current_player = 1 if (turn_number % 2 == 1) else 2
+	current_player = 2 if current_player == 1 else 1
 	slaughter_used_this_turn[current_player] = false
 
 	# 폭주 열차 패시브: 매 아군 턴 시작 시 모든 아군 열차 속력 +1

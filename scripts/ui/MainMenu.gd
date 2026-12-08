@@ -12,6 +12,7 @@ var _p1_race_btns := {}
 var _p2_race_btns := {}
 var _mode_btns := {}
 var _diff_btns := {}
+var _first_player_btns := {}
 var _p2_hdr: Label
 var _diff_section: VBoxContainer
 var _play_btn: Button
@@ -187,7 +188,7 @@ func _build_ui() -> void:
 		p2_grid.add_child(btn)
 		_p2_race_btns[rk] = btn
 
-	# AI 난이도 선택 (AI 대전 모드에서만 활성)
+	# AI 난이도 & 선공/후공 선택 (AI 대전 모드에서만 활성)
 	_diff_section = VBoxContainer.new()
 	_diff_section.add_theme_constant_override("separation", 6)
 	left_vbox.add_child(_diff_section)
@@ -205,13 +206,34 @@ func _build_ui() -> void:
 	for pair in [["easy", "하 (입문)"], ["normal", "중 (표준)"], ["hard", "상 (전략)"]]:
 		var dk: String = pair[0]
 		var dl: String = pair[1]
-		var b := _make_choice_button(dl, 42)
+		var b := _make_choice_button(dl, 38)
 		b.pressed.connect(func() -> void:
 			_session().ai_difficulty = dk
 			_refresh_selection_ui()
 		)
 		diff_row.add_child(b)
 		_diff_btns[dk] = b
+
+	var order_hdr := Label.new()
+	order_hdr.text = "선공 / 후공"
+	order_hdr.add_theme_font_size_override("font_size", 16)
+	order_hdr.add_theme_color_override("font_color", Color(0.96, 0.86, 0.56))
+	_diff_section.add_child(order_hdr)
+
+	var order_row := HBoxContainer.new()
+	order_row.add_theme_constant_override("separation", 10)
+	_diff_section.add_child(order_row)
+
+	for pair in [["player", "선공 (나)"], ["ai", "후공 (AI 선공)"], ["random", "랜덤"]]:
+		var ok: String = pair[0]
+		var ol: String = pair[1]
+		var b := _make_choice_button(ol, 38)
+		b.pressed.connect(func() -> void:
+			_session().ai_first_player = ok
+			_refresh_selection_ui()
+		)
+		order_row.add_child(b)
+		_first_player_btns[ok] = b
 
 	# 우측 패널: 선택한 내 종족 영웅 프리뷰 + 메인 버튼
 	var right_panel := _make_tavern_panel()
@@ -355,6 +377,12 @@ func _refresh_selection_ui() -> void:
 	for dk in _diff_btns.keys():
 		var b: Button = _diff_btns[dk]
 		var selected: bool = (dk == sess.ai_difficulty)
+		b.modulate = Color(1.15, 0.98, 0.60) if selected else Color(0.72, 0.72, 0.76)
+		_apply_button_border(b, Color(0.96, 0.80, 0.34) if selected else Color(0.36, 0.30, 0.24), 2 if selected else 1)
+
+	for ok in _first_player_btns.keys():
+		var b: Button = _first_player_btns[ok]
+		var selected: bool = (ok == sess.ai_first_player)
 		b.modulate = Color(1.15, 0.98, 0.60) if selected else Color(0.72, 0.72, 0.76)
 		_apply_button_border(b, Color(0.96, 0.80, 0.34) if selected else Color(0.36, 0.30, 0.24), 2 if selected else 1)
 

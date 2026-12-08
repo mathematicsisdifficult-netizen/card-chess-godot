@@ -29,13 +29,13 @@ func collect_active_specs(
 	if bool(card.meta.get("nonstop_ram", false)) and not card.active_used_this_turn \
 		and card.move_chances >= 1 and card.unboarded_turn != engine.turn_number:
 		if not engine.get_active_targets(card.id, "nonstop_ram", 1).is_empty():
-			specs.append({"id": "nonstop_ram", "label": "논스톱", "steps": 1})
+			specs.append({"id": "nonstop_ram", "label": "논스톱(돌진 파괴)", "steps": 1})
 
 	# 차량기지: 잔해 제물 → 묘지 열차 선택 소환 (미수용일 때만)
 	if bool(card.meta.get("depot_revive", false)) and not card.active_used_this_turn \
 		and engine.get_unit_at(r, c) == null and engine._find_graveyard_train(card.owner) != null:
 		if not engine.get_active_targets(card.id, "depot_revive", 1).is_empty():
-			specs.append({"id": "depot_revive", "label": "열차 소환(잔해)", "steps": 1, "pick_graveyard": "train"})
+			specs.append({"id": "depot_revive", "label": "열차 부활(잔해)", "steps": 1, "pick_graveyard": "train"})
 
 	# 정비기지: 잔해 제물 → 같은 열 열차 DEF+3
 	if int(card.meta.get("maintenance_buff", 0)) > 0 and not card.active_used_this_turn:

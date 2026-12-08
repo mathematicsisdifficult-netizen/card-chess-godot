@@ -25,3 +25,37 @@ static func spawn(parent: Node, global_pos: Vector2, text_value: String, color: 
 	tw.tween_property(ft, "global_position", ft.global_position + Vector2(0, -54), 0.68).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(ft, "modulate:a", 0.0, 0.35).set_delay(0.35)
 	tw.chain().tween_callback(ft.queue_free)
+
+
+static func spawn_impact(
+	parent: Node,
+	global_pos: Vector2,
+	text_value: String = "쾅!",
+	color: Color = Color(1.0, 0.94, 0.44),
+	font_size: int = 40
+) -> void:
+	var ft := FloatingText.new()
+	ft.text = text_value
+	ft.add_theme_font_size_override("font_size", font_size)
+	ft.add_theme_color_override("font_color", color)
+	ft.add_theme_color_override("font_outline_color", Color(0.08, 0.03, 0.03, 0.98))
+	ft.add_theme_constant_override("outline_size", 8)
+	ft.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ft.z_index = 430
+	ft.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	parent.add_child(ft)
+	var half := Vector2(48, 24)
+	ft.global_position = global_pos - half
+	ft.pivot_offset = half
+	ft.scale = Vector2(0.4, 0.4)
+	ft.rotation = randf_range(-0.12, 0.12)
+
+	var tw := ft.create_tween()
+	tw.tween_property(ft, "scale", Vector2(1.35, 1.35), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(ft, "global_position", ft.global_position + Vector2(0, -14), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ft, "scale", Vector2(1.0, 1.0), 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.08)
+	tw.tween_property(ft, "modulate:a", 0.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(ft, "global_position", ft.global_position + Vector2(0, -30), 0.16)
+	tw.tween_callback(ft.queue_free)

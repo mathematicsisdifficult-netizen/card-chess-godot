@@ -17,6 +17,7 @@ var _sfx_val_lbl: Label
 var _mute_check: CheckButton
 var _fullscreen_check: CheckButton
 var _speed_btns := {}
+var _shake_btns := {}
 var _reset_btn: Button
 var _reset_armed: bool = false
 
@@ -159,6 +160,32 @@ func _build_ui() -> void:
 		spd_row.add_child(btn)
 		_speed_btns[sp] = btn
 
+	# 4-b) 화면 흔들림 강도
+	var shake_lbl := Label.new()
+	shake_lbl.text = "화면 흔들림 강도"
+	shake_lbl.add_theme_color_override("font_color", Color(0.95, 0.86, 0.56))
+	vbox.add_child(shake_lbl)
+
+	var shake_row := HBoxContainer.new()
+	shake_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(shake_row)
+	for pair in [[0.0, "끄기"], [0.5, "약하게"], [1.0, "기본"]]:
+		var sv: float = float(pair[0])
+		var stxt: String = str(pair[1])
+		var sbtn := Button.new()
+		sbtn.text = stxt
+		sbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sbtn.custom_minimum_size = Vector2(0, 34)
+		sbtn.pressed.connect(func() -> void:
+			var ps := _ps()
+			ps.shake_scale = sv
+			ps.save_settings()
+			_refresh_shake_buttons()
+			settings_changed.emit()
+		)
+		shake_row.add_child(sbtn)
+		_shake_btns[sv] = sbtn
+
 	var sep := HSeparator.new()
 	vbox.add_child(sep)
 
@@ -193,6 +220,7 @@ func _sync_from_store() -> void:
 	_mute_check.set_pressed_no_signal(ps.muted)
 	_fullscreen_check.set_pressed_no_signal(ps.fullscreen)
 	_refresh_speed_buttons()
+	_refresh_shake_buttons()
 
 
 func _refresh_speed_buttons() -> void:
@@ -200,6 +228,13 @@ func _refresh_speed_buttons() -> void:
 	for sp in _speed_btns.keys():
 		var b: Button = _speed_btns[sp]
 		b.modulate = Color(1.15, 0.96, 0.52) if is_equal_approx(float(sp), ps.anim_speed) else Color(0.72, 0.72, 0.76)
+
+
+func _refresh_shake_buttons() -> void:
+	var ps := _ps()
+	for sv in _shake_btns.keys():
+		var b: Button = _shake_btns[sv]
+		b.modulate = Color(1.15, 0.96, 0.52) if is_equal_approx(float(sv), ps.shake_scale) else Color(0.72, 0.72, 0.76)
 
 
 func _on_audio_changed(_val: float) -> void:

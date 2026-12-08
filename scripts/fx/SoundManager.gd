@@ -33,6 +33,10 @@ const SFX_PATHS := {
 	"blood_splat": "res://assets/sfx/blood_splat.wav",
 	"hammer_smash": "res://assets/sfx/hammer_smash.wav",
 	"emerald_chime": "res://assets/sfx/emerald_chime.wav",
+	"impact_thud": "res://assets/sfx/impact_thud.wav",
+	"card_place": "res://assets/sfx/card_place.wav",
+	"sword_clash": "res://assets/sfx/sword_clash.wav",
+	"magic_whoosh": "res://assets/sfx/magic_whoosh.wav",
 }
 
 var is_muted: bool = false
@@ -193,6 +197,14 @@ func _ensure_procedural_sfx() -> void:
 		_streams["hammer_smash"] = _synth_hammer_smash()
 	if not _streams.has("emerald_chime"):
 		_streams["emerald_chime"] = _synth_emerald_chime()
+	if not _streams.has("impact_thud"):
+		_streams["impact_thud"] = _synth_impact_thud()
+	if not _streams.has("card_place"):
+		_streams["card_place"] = _synth_card_place()
+	if not _streams.has("sword_clash"):
+		_streams["sword_clash"] = _synth_sword_clash()
+	if not _streams.has("magic_whoosh"):
+		_streams["magic_whoosh"] = _synth_magic_whoosh()
 
 
 func _make_wav(samples: PackedFloat32Array, mix_rate: int = 22050) -> AudioStreamWAV:
@@ -296,4 +308,64 @@ func _synth_emerald_chime() -> AudioStreamWAV:
 		var env := exp(-t * 5.2) * minf(1.0, t * 40.0)
 		var chord := sin(TAU * 523.25 * t) * 0.38 + sin(TAU * 659.25 * t) * 0.32 + sin(TAU * 783.99 * t) * 0.28
 		out[i] = clampf(chord * env * 0.65, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_impact_thud() -> AudioStreamWAV:
+	# 짧은 저음 임팩트 썸 (80~120Hz 펀치, 0.16초)
+	var sr := 22050
+	var n := int(sr * 0.16)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var freq := 80.0 + 40.0 * exp(-t * 28.0)
+		var env := exp(-t * 20.0) * minf(1.0, t * 220.0)
+		var sub := sin(TAU * freq * t) * 0.92 + sin(TAU * freq * 0.5 * t) * 0.35
+		var click := randf_range(-0.28, 0.28) * exp(-t * 65.0)
+		out[i] = clampf((sub * env + click) * 0.95, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_card_place() -> AudioStreamWAV:
+	# 카드를 전장에 툭! 내려놓는 묵직한 착지음 (0.11초)
+	var sr := 22050
+	var n := int(sr * 0.11)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var tap := sin(TAU * (190.0 * exp(-t * 24.0)) * t) * exp(-t * 36.0) * 0.85
+		var wood := randf_range(-0.32, 0.32) * exp(-t * 52.0)
+		out[i] = clampf(tap + wood, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_sword_clash() -> AudioStreamWAV:
+	# 검/창 근접 충돌 금속음 (0.20초)
+	var sr := 22050
+	var n := int(sr * 0.20)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var env := exp(-t * 17.0)
+		var metal := sin(TAU * 1680.0 * t) * 0.42 + sin(TAU * 2420.0 * t) * 0.34 + sin(TAU * 3310.0 * t) * 0.22
+		var spark := randf_range(-0.35, 0.35) * exp(-t * 42.0)
+		out[i] = clampf((metal * env + spark) * 0.72, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_magic_whoosh() -> AudioStreamWAV:
+	# 마법 시전 공명 바람 스우시 (0.24초)
+	var sr := 22050
+	var n := int(sr * 0.24)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var env := sin(clampf(t / 0.24, 0.0, 1.0) * PI) * exp(-t * 4.5)
+		var sweep := sin(TAU * lerpf(320.0, 960.0, t / 0.24) * t) * 0.40
+		var air := randf_range(-0.45, 0.45) * 0.55
+		out[i] = clampf((sweep + air) * env * 0.78, -1.0, 1.0)
 	return _make_wav(out, sr)

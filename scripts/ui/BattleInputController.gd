@@ -370,18 +370,38 @@ func rebuild_active_buttons() -> void:
 		return
 	var specs := _battle.engine.get_active_specs(selected_token_id)
 	for sp in specs:
-		var btn := Button.new()
-		btn.text = "[액티브] %s" % str(sp["label"])
-		btn.custom_minimum_size = Vector2(0, 38)
-		btn.modulate = Color(1.15, 0.95, 0.45)
-		var aid: String = str(sp["id"])
-		var steps: int = int(sp["steps"])
-		var cid: int = selected_token_id
-		if aid == "priest_sun_pulse":
-			btn.mouse_entered.connect(func() -> void: _highlight_sun_pulse_preview(cid))
-			btn.mouse_exited.connect(_clear_sun_pulse_preview)
-		btn.pressed.connect(func() -> void: on_active_button_pressed(cid, aid, steps))
-		_battle._active_box.add_child(btn)
+		_add_active_button(selected_token_id, sp)
+
+	# 공존(수용) 칸에서 건물이 앞면으로 선택된 경우, 내부 아군 유닛의 액티브(예: 태양 펄스 등)도 바로 표시
+	if not found.is_empty():
+		var sel_card: CardData = found["card"]
+		var cr: int = int(found["r"])
+		var cc: int = int(found["c"])
+		if sel_card.category == CardData.Category.BUILDING and _battle.engine.is_cell_coexisting(cr, cc):
+			var housed_u := _battle.engine.get_unit_at(cr, cc)
+			if housed_u != null and housed_u.owner == sel_card.owner and housed_u.id != selected_token_id:
+				for usp in _battle.engine.get_active_specs(housed_u.id):
+					if str(usp.get("id", "")) == "unboard":
+						continue
+					_add_active_button(housed_u.id, usp)
+
+
+func _add_active_button(cid: int, sp: Dictionary) -> void:
+	var btn := Button.new()
+	var lbl := str(sp["label"])
+	btn.text = "⚡ %s" % lbl
+	btn.tooltip_text = "액티브 효과: %s" % lbl
+	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.custom_minimum_size = Vector2(0, 42)
+	btn.modulate = Color(1.15, 0.95, 0.45)
+	var aid: String = str(sp["id"])
+	var steps: int = int(sp["steps"])
+	if aid == "priest_sun_pulse":
+		btn.mouse_entered.connect(func() -> void: _highlight_sun_pulse_preview(cid))
+		btn.mouse_exited.connect(_clear_sun_pulse_preview)
+	btn.pressed.connect(func() -> void: on_active_button_pressed(cid, aid, steps))
+	_battle._active_box.add_child(btn)
 
 
 func _highlight_sun_pulse_preview(card_id: int) -> void:
@@ -506,6 +526,19 @@ func _handle_pending_target_click(cell: Vector2i) -> void:
 		var cur_step: int = int(_pending_target["step"])
 		if cur_step == 1 and steps == 2:
 			var valid2 := _battle.engine.get_active_targets(cid, aid, 2)
+			var step2_hint := "2단계: 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)"
+			match aid:
+				"dismantle":
+					var found_src := _battle.engine.find_card_on_board(cid)
+					var d_stat := "atk"
+					if not found_src.is_empty():
+						var src_c: CardData = found_src["card"]
+						d_stat = str(src_c.meta.get("butcher_dismantle", {}).get("stat", "atk"))
+					step2_hint = "2단계: %s 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)" % ("최대HP+" if d_stat == "max_hp" else "ATK+")
+				"maintenance_buff":
+					step2_hint = "2단계: DEF+3을 부여할 같은 열 아군 열차를 클릭하세요 (우클릭: 취소)"
+				"fuel_extra_action":
+					step2_hint = "2단계: 행동력+1을 부여할 같은 열 아군을 클릭하세요 (우클릭: 취소)"
 			_begin_pending_target({
 				"kind": "active",
 				"card_id": cid,
@@ -514,7 +547,7 @@ func _handle_pending_target_click(cell: Vector2i) -> void:
 				"step": 2,
 				"t1": cell,
 				"valid_cells": valid2,
-				"hint": "2단계: 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)",
+				"hint": step2_hint,
 				"highlight": BoardTile.Highlight.PLAY_OR_MOVE,
 			})
 		elif aid == "depot_revive":

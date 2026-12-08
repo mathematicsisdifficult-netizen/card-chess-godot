@@ -21,11 +21,17 @@ func collect_active_specs(
 	if card.meta.has("butcher_dismantle") and not card.active_used_this_turn:
 		if not engine.get_active_targets(card.id, "dismantle", 1).is_empty() \
 			and not engine.get_active_targets(card.id, "dismantle", 2).is_empty():
-			specs.append({"id": "dismantle", "label": str(card.meta["butcher_dismantle"].get("label", "해체")), "steps": 2})
+			var d_spec: Dictionary = card.meta["butcher_dismantle"]
+			var d_stat: String = str(d_spec.get("stat", "atk"))
+			var fallback_lbl := "해체(최대HP+)" if d_stat == "max_hp" else "해체(ATK+)"
+			var d_lbl: String = str(d_spec.get("label", fallback_lbl))
+			if d_lbl == "" or d_lbl == "해체":
+				d_lbl = fallback_lbl
+			specs.append({"id": "dismantle", "label": d_lbl, "steps": 2})
 
 	if bool(card.meta.get("hook_execute", false)) and not card.active_used_this_turn:
 		if not engine.get_active_targets(card.id, "hook_execute", 1).is_empty():
-			specs.append({"id": "hook_execute", "label": "갈고리 처형", "steps": 1})
+			specs.append({"id": "hook_execute", "label": "갈고리 처형(부상 적)", "steps": 1})
 
 
 func get_active_targets(

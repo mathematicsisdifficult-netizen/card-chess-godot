@@ -74,7 +74,7 @@
         "debris_on_ally_train_death": true,
         "depot_revive": true
       },
-      "art_path": "res://assets/cards/dwarf_chief_pilot.png",
+      "art_path": "res://assets/cards/dwarf_depot.png",
       "collectible": true
     },
     {
@@ -131,7 +131,7 @@
         "spell_kind": "head_on_collision",
         "two_step": true
       },
-      "art_path": "res://assets/cards/dwarf_charge_tank.png",
+      "art_path": "res://assets/cards/dwarf_head_on_collision.png",
       "collectible": true
     },
     {
@@ -165,7 +165,7 @@
         "magic_type": "normal",
         "spell_kind": "accelerate_train"
       },
-      "art_path": "res://assets/cards/dwarf_drill_tank.png",
+      "art_path": "res://assets/cards/dwarf_accelerate.png",
       "collectible": true
     },
     {
@@ -186,7 +186,7 @@
         "hero_train_speed_aura": 1,
         "nonstop_ram": true
       },
-      "art_path": "res://assets/cards/dwarf_charge_tank.png",
+      "art_path": "res://assets/cards/dwarf_runaway_train.png",
       "collectible": false
     }
   ]

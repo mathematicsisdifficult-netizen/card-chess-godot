@@ -10,10 +10,16 @@ const VFX_SPRITES := {
 	"fangs": "res://assets/vfx/beast_fangs.png",
 	"gear": "res://assets/vfx/dwarf_gear.png",
 	"hammer": "res://assets/vfx/dwarf_hammer.png",
-	"hook": "res://assets/vfx/rusty_hook.png",
 	"elf_leaf": "res://assets/vfx/elf_leaf_swirl.png",
 	"elf_sun": "res://assets/vfx/elf_sun_rune.png",
 }
+
+var speed_scale: float = 1.0
+var shake_scale: float = 1.0
+var _shake_target: Control = null
+var _shake_base_pos: Vector2 = Vector2.ZERO
+var _shake_trauma: float = 0.0
+const SHAKE_MAX_PX := 16.0
 
 var _tex_cache := {}
 var _particles: Array[Dictionary] = []
@@ -28,10 +34,11 @@ var _vortexes: Array[Dictionary] = []
 var _sprite_bursts: Array[Dictionary] = []
 var _debris: Array[Dictionary] = []
 var _flashes: Array[Dictionary] = []
+var _impacts: Array[Dictionary] = []
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 360
 	_preload_vfx_textures()
@@ -52,24 +59,50 @@ func _preload_vfx_textures() -> void:
 				_tex_cache[key] = ImageTexture.create_from_image(img)
 
 
+func set_speed_scale(s: float) -> void:
+	speed_scale = clampf(s, 0.5, 4.0)
+
+
+func set_shake_scale(s: float) -> void:
+	shake_scale = clampf(s, 0.0, 1.5)
+	if shake_scale <= 0.001 and _shake_target != null and is_instance_valid(_shake_target) and _shake_trauma > 0.0:
+		_shake_trauma = 0.0
+		_shake_target.position = _shake_base_pos
+
+
+func _vfx_dur(sec: float) -> float:
+	return maxf(0.01, sec / maxf(0.25, speed_scale))
+
+
 func _process(delta: float) -> void:
 	var dirty := false
+	var dt := delta * maxf(0.25, speed_scale)
+
+	# 단일 Trauma 기반 화면 흔들림 (다중 호출 시 합산·클램프, 위치 드리프트 방지)
+	if _shake_trauma > 0.0 and _shake_target != null and is_instance_valid(_shake_target):
+		_shake_trauma = maxf(0.0, _shake_trauma - delta * 2.8)
+		if _shake_trauma <= 0.001 or shake_scale <= 0.001:
+			_shake_trauma = 0.0
+			_shake_target.position = _shake_base_pos
+		else:
+			var mag := (_shake_trauma * _shake_trauma) * SHAKE_MAX_PX * shake_scale
+			_shake_target.position = _shake_base_pos + Vector2(randf_range(-mag, mag), randf_range(-mag, mag))
 
 	for i in range(_particles.size() - 1, -1, -1):
 		var p: Dictionary = _particles[i]
-		p["age"] = float(p["age"]) + delta
+		p["age"] = float(p["age"]) + dt
 		if float(p["age"]) >= float(p["life"]):
 			_particles.remove_at(i)
 		else:
 			var vel: Vector2 = p["vel"]
-			vel.y += float(p["gravity"]) * delta
+			vel.y += float(p["gravity"]) * dt
 			p["vel"] = vel
-			p["pos"] = p["pos"] + vel * delta
+			p["pos"] = p["pos"] + vel * dt
 		dirty = true
 
 	for i in range(_rings.size() - 1, -1, -1):
 		var r: Dictionary = _rings[i]
-		r["age"] = float(r["age"]) + delta
+		r["age"] = float(r["age"]) + dt
 		if float(r["age"]) >= float(r["life"]):
 			_rings.remove_at(i)
 		dirty = true
@@ -81,25 +114,25 @@ func _process(delta: float) -> void:
 			_projectiles.remove_at(i)
 		dirty = true
 
-	for arr in [_cleavers, _bites, _hooks, _splatters, _hammers, _vortexes, _sprite_bursts, _flashes]:
+	for arr in [_cleavers, _bites, _hooks, _splatters, _hammers, _vortexes, _sprite_bursts, _flashes, _impacts]:
 		for i in range(arr.size() - 1, -1, -1):
 			var it: Dictionary = arr[i]
-			it["age"] = float(it["age"]) + delta
+			it["age"] = float(it["age"]) + dt
 			if float(it["age"]) >= float(it["life"]):
 				arr.remove_at(i)
 			dirty = true
 
 	for i in range(_debris.size() - 1, -1, -1):
 		var db: Dictionary = _debris[i]
-		db["age"] = float(db["age"]) + delta
+		db["age"] = float(db["age"]) + dt
 		if float(db["age"]) >= float(db["life"]):
 			_debris.remove_at(i)
 		else:
 			var vel: Vector2 = db["vel"]
-			vel.y += float(db["gravity"]) * delta
+			vel.y += float(db["gravity"]) * dt
 			db["vel"] = vel
-			db["pos"] = db["pos"] + vel * delta
-			db["rot"] = float(db["rot"]) + float(db["rot_spd"]) * delta
+			db["pos"] = db["pos"] + vel * dt
+			db["rot"] = float(db["rot"]) + float(db["rot_spd"]) * dt
 		dirty = true
 
 	if dirty:
@@ -116,6 +149,10 @@ func _draw() -> void:
 		var col: Color = r["color"]
 		col.a *= (1.0 - t)
 		draw_arc(r["pos"] - origin, rad, 0.0, TAU, 28, col, lerpf(float(r["width"]), 1.0, t))
+
+	# 타격 임팩트 (흰 코어 플래시 + 속도선 4~6개)
+	for imp in _impacts:
+		_draw_impact(imp, origin)
 
 	# 파티클
 	for p in _particles:
@@ -293,19 +330,34 @@ func play_projectile(from_global: Vector2, to_global: Vector2, color: Color, dur
 	await get_tree().create_timer(maxf(0.06, duration)).timeout
 
 
-## 보드 화면 흔들림 (Screen Shake)
-func shake_control(target: Control, strength: float = 8.0, duration: float = 0.20) -> void:
-	if target == null or not is_instance_valid(target):
+## 보드 화면 흔들림 (단일 Trauma Accumulator — 중복 흔들림 합산·클램프)
+func add_trauma(target: Control, amount: float) -> void:
+	if target == null or not is_instance_valid(target) or shake_scale <= 0.001:
 		return
-	var orig := target.position
-	var steps := 6
-	var step_t := duration / float(steps)
-	var tw := target.create_tween()
-	for i in steps:
-		var decay := 1.0 - (float(i) / float(steps))
-		var offset := Vector2(randf_range(-strength, strength), randf_range(-strength, strength)) * decay
-		tw.tween_property(target, "position", orig + offset, step_t)
-	tw.tween_property(target, "position", orig, step_t)
+	if _shake_target != target or _shake_trauma <= 0.001:
+		if _shake_target != null and is_instance_valid(_shake_target) and _shake_target != target:
+			_shake_target.position = _shake_base_pos
+		_shake_target = target
+		_shake_base_pos = target.position
+	_shake_trauma = clampf(_shake_trauma + maxf(0.0, amount), 0.0, 1.0)
+
+
+func shake_control(target: Control, strength: float = 8.0, _duration: float = 0.20) -> void:
+	add_trauma(target, clampf(strength / SHAKE_MAX_PX, 0.14, 0.92))
+
+
+## 카드 착지 미세 먼지 버스트
+func spawn_landing_dust(global_pos: Vector2) -> void:
+	_spawn_burst(global_pos + Vector2(0, 12), 10, Color(0.84, 0.78, 0.66, 0.72), 35.0, 95.0, 0.28, 3.8, -20.0)
+
+
+## 승리 시 화면 금빛 파도 연출
+func play_victory_wave(board_center: Vector2, max_radius: float = 420.0) -> void:
+	_spawn_ring(board_center, 20.0, max_radius, Color(1.0, 0.86, 0.32, 0.96), 0.68, 10.0)
+	_spawn_ring(board_center, 10.0, max_radius * 0.72, Color(1.0, 0.96, 0.70, 0.90), 0.54, 6.0)
+	_spawn_burst(board_center, 32, Color(1.0, 0.88, 0.36), 140.0, 360.0, 0.68, 5.5, 80.0)
+	play_screen_flash(Color(1.0, 0.86, 0.34), 0.24, 0.34)
+	queue_redraw()
 
 
 # ============================================================
@@ -593,30 +645,30 @@ func play_screen_flash(color: Color, alpha: float = 0.28, duration: float = 0.18
 func play_cleaver_chop(global_pos: Vector2, on_lift_cb: Callable = Callable()) -> void:
 	_cleavers.append({"pos": global_pos, "age": 0.0, "life": 0.56})
 	queue_redraw()
-	await get_tree().create_timer(0.16).timeout
+	await get_tree().create_timer(_vfx_dur(0.16)).timeout
 	_spawn_ring(global_pos, 10.0, 56.0, Color(0.92, 0.12, 0.14), 0.28, 6.0)
 	_spawn_burst(global_pos, 20, Color(0.86, 0.08, 0.10), 80.0, 220.0, 0.38, 5.2, 260.0)
-	await get_tree().create_timer(0.14).timeout
+	await get_tree().create_timer(_vfx_dur(0.14)).timeout
 	if on_lift_cb.is_valid():
 		on_lift_cb.call()
-	await get_tree().create_timer(0.24).timeout
+	await get_tree().create_timer(_vfx_dur(0.24)).timeout
 
 
 ## 해체 / 흡혈(흡수): 맹수의 붉은 이빨 물어뜯는 모션
 func play_fang_bite(global_pos: Vector2) -> void:
 	_bites.append({"pos": global_pos, "age": 0.0, "life": 0.42})
 	queue_redraw()
-	await get_tree().create_timer(0.14).timeout
+	await get_tree().create_timer(_vfx_dur(0.14)).timeout
 	_spawn_ring(global_pos, 8.0, 48.0, Color(0.98, 0.16, 0.20), 0.26, 5.0)
 	_spawn_burst(global_pos, 16, Color(0.94, 0.12, 0.16), 60.0, 175.0, 0.34, 4.6, 180.0)
-	await get_tree().create_timer(0.24).timeout
+	await get_tree().create_timer(_vfx_dur(0.24)).timeout
 
 
 ## 갈고리 처형: 녹슨 갈고리 발사 → 톱니 감기는 소리와 함께 끌어당김 → 붉은 물감 잔상 + 푸슉!
 func play_hook_execute(from_global: Vector2, to_global: Vector2, target_token: Control, sound_mgr: SoundManager) -> void:
 	_hooks.append({"from": from_global, "to": to_global, "age": 0.0, "life": 0.58})
 	queue_redraw()
-	await get_tree().create_timer(0.17).timeout
+	await get_tree().create_timer(_vfx_dur(0.17)).timeout
 
 	if sound_mgr != null:
 		sound_mgr.play_sfx("gear_winch", 0.03, 2.0)
@@ -625,8 +677,8 @@ func play_hook_execute(from_global: Vector2, to_global: Vector2, target_token: C
 	if target_token != null and is_instance_valid(target_token):
 		var offset := target_token.size * 0.5
 		var tw := target_token.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_property(target_token, "global_position", pull_dest - offset, 0.38)
-	await get_tree().create_timer(0.39).timeout
+		tw.tween_property(target_token, "global_position", pull_dest - offset, _vfx_dur(0.38))
+	await get_tree().create_timer(_vfx_dur(0.39)).timeout
 
 	# 종료 시 붉은 물감 튀긴 잔상 + 푸슉!
 	if sound_mgr != null:
@@ -675,7 +727,7 @@ func play_tree_growth_vortex(global_pos: Vector2) -> void:
 			"gravity": -35.0,
 		})
 	queue_redraw()
-	await get_tree().create_timer(0.46).timeout
+	await get_tree().create_timer(_vfx_dur(0.46)).timeout
 
 
 ## 트리로드 엘프: 프로모션 & 액티브 발동 시 필드 전반 에메랄드 파동 + 자연 잎사귀 룬 확산
@@ -704,7 +756,7 @@ func play_emerald_wave(board_center: Vector2, max_radius: float = 340.0) -> void
 func play_dwarf_hammer_smash(global_pos: Vector2, sound_mgr: SoundManager) -> void:
 	_hammers.append({"pos": global_pos, "age": 0.0, "life": 0.62})
 	queue_redraw()
-	await get_tree().create_timer(0.16).timeout
+	await get_tree().create_timer(_vfx_dur(0.16)).timeout
 
 	if sound_mgr != null:
 		sound_mgr.play_sfx("hammer_smash", 0.04, 3.0)
@@ -728,4 +780,58 @@ func play_dwarf_hammer_smash(global_pos: Vector2, sound_mgr: SoundManager) -> vo
 			"life": randf_range(0.55, 0.85),
 		})
 	queue_redraw()
-	await get_tree().create_timer(0.24).timeout
+	await get_tree().create_timer(_vfx_dur(0.24)).timeout
+
+
+## 근접 충돌 임팩트: 흰 코어 플래시 + 빠른 이중 링 + 방향성 속도선 4~6개
+func play_impact(global_pos: Vector2, dir: Vector2 = Vector2.RIGHT, power: float = 1.0) -> void:
+	var pwr := clampf(power, 0.7, 1.8)
+	var base_dir := dir.normalized() if dir.length_squared() > 0.001 else Vector2.RIGHT
+	var base_ang := base_dir.angle()
+
+	# 빠른 이중 링 (흰 코어 링 + 황금/주황 외곽 충격파)
+	_spawn_ring(global_pos, 6.0, 44.0 * pwr, Color(1.0, 1.0, 1.0, 0.96), 0.15, 6.0 * pwr)
+	_spawn_ring(global_pos, 14.0, 74.0 * pwr, Color(1.0, 0.84, 0.34, 0.90), 0.22, 4.5 * pwr)
+
+	# 속도선 5개 (공격 진행 방향 부채꼴 + 방사형 강조)
+	var line_count := 5 if pwr < 1.25 else 6
+	var lines: Array[Dictionary] = []
+	for i in line_count:
+		var spread := lerpf(-1.05, 1.05, float(i) / maxf(1.0, float(line_count - 1))) + randf_range(-0.14, 0.14)
+		var ang := base_ang + spread
+		lines.append({
+			"ang": ang,
+			"r0": randf_range(12.0, 22.0) * pwr,
+			"len": randf_range(28.0, 52.0) * pwr,
+			"width": randf_range(2.6, 4.4) * pwr,
+		})
+
+	_impacts.append({
+		"pos": global_pos,
+		"power": pwr,
+		"lines": lines,
+		"age": 0.0,
+		"life": 0.18,
+	})
+	queue_redraw()
+
+
+func _draw_impact(imp: Dictionary, origin: Vector2) -> void:
+	var t: float = clampf(float(imp["age"]) / float(imp["life"]), 0.0, 1.0)
+	var center: Vector2 = imp["pos"] - origin
+	var pwr: float = float(imp["power"])
+	var alpha: float = 1.0 - pow(t, 1.6)
+
+	# 흰색 코어 플래시 (순간적으로 밝고 빠르게 수축)
+	var core_r := lerpf(24.0 * pwr, 4.0, pow(t, 0.7))
+	draw_circle(center, core_r * 1.25, Color(1.0, 0.92, 0.56, alpha * 0.55))
+	draw_circle(center, core_r, Color(1.0, 1.0, 1.0, alpha * 0.96))
+
+	# 속도선
+	for ln in imp["lines"]:
+		var ang: float = float(ln["ang"])
+		var dv := Vector2(cos(ang), sin(ang))
+		var start_r := float(ln["r0"]) + t * 26.0 * pwr
+		var end_r := start_r + float(ln["len"]) * (1.0 - t * 0.45)
+		var w := maxf(1.0, float(ln["width"]) * (1.0 - t * 0.7))
+		draw_line(center + dv * start_r, center + dv * end_r, Color(1.0, 0.98, 0.88, alpha), w, true)

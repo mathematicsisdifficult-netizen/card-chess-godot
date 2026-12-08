@@ -20,6 +20,8 @@ var _theme_layer: Control
 var _board_split_overlay: Control
 var _history_bar: VBoxContainer
 var _attack_preview_badge: Label
+var _last_attack_dir: Vector2 = Vector2.ZERO
+var _last_attack_had_impact: bool = false
 
 var _player_hand: HandView
 var _opponent_hand: HandView
@@ -68,6 +70,9 @@ var _p1_race_btns := {}
 var _p2_race_btns := {}
 var _ai_difficulty: String = "normal"
 var _ai_diff_btns := {}
+var _ai_first_player: String = "player"
+var _ai_first_btns := {}
+var _race_modal_ai_box: VBoxContainer
 
 # 보드 상태 매핑
 var _tiles: Array = [] # 4x4 of BoardTile
@@ -80,6 +85,7 @@ func _ready() -> void:
 	_p1_race_pick = sess.p1_race
 	_p2_race_pick = sess.p2_race
 	_ai_difficulty = sess.ai_difficulty
+	_ai_first_player = sess.ai_first_player
 	_match_mode = sess.match_mode
 	_tutorial_stage_idx = sess.tutorial_stage_idx
 	engine = GameEngine.new()
@@ -143,7 +149,9 @@ func _start_match() -> void:
 	else:
 		if _overlays != null:
 			_overlays.hide_tutorial_hud()
-		events = engine.start_new_game(_p1_race_pick, _p2_race_pick)
+		var sess := load("res://scripts/core/GameSession.gd") as GDScript
+		var first_p: int = sess.resolve_first_player(_ai_first_player) if _match_mode == "ai" else 1
+		events = engine.start_new_game(_p1_race_pick, _p2_race_pick, first_p)
 	if sound_mgr != null:
 		sound_mgr.play_race_battle_bgm(_p1_race_pick, 0.35)
 	_apply_board_race_themes(_p1_race_pick, _p2_race_pick)
@@ -779,6 +787,9 @@ func _apply_profile_settings() -> void:
 	var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
 	ps.ensure_loaded()
 	_speed_mult = ps.anim_speed
+	if vfx_mgr != null:
+		vfx_mgr.set_speed_scale(_speed_mult)
+		vfx_mgr.set_shake_scale(ps.shake_scale)
 	if _speed_btn != null:
 		_speed_btn.text = "속도 %.1fx" % _speed_mult
 	if sound_mgr != null:
@@ -790,6 +801,8 @@ func _apply_profile_settings() -> void:
 func _on_speed_toggled() -> void:
 	_speed_mult = 1.5 if _speed_mult < 1.25 else (2.0 if _speed_mult < 1.75 else 1.0)
 	_speed_btn.text = "속도 %.1fx" % _speed_mult
+	if vfx_mgr != null:
+		vfx_mgr.set_speed_scale(_speed_mult)
 	var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
 	ps.anim_speed = _speed_mult
 	ps.save_settings()
@@ -875,6 +888,11 @@ func _on_playback_finished() -> void:
 		var next_race: String = engine.races.get(engine.current_player, _p1_race_pick)
 		if _overlays != null:
 			_overlays.show_hotseat_curtain(engine.current_player, db.get_race_label(next_race), engine.turn_number)
+	elif _match_mode == "ai" and not engine.is_game_over and engine.current_player == 2:
+		var ai_events := engine.run_ai_turn(2, _ai_difficulty)
+		if not ai_events.is_empty():
+			event_player.enqueue(ai_events)
+			return
 	_refresh_controls_state()
 
 
@@ -930,6 +948,9 @@ func _handle_event(ev: GameEvent) -> void:
 			var r: int = ev.payload["r"]
 			var c: int = ev.payload["c"]
 			var is_meat_drop: bool = bool(ev.payload.get("is_meat", false))
+			var from_summon_magic: bool = bool(ev.payload.get("from_summon_magic", false))
+			if _match_mode == "ai" and p == 2 and (card.collectible or from_summon_magic) and not is_meat_drop:
+				await _show_opponent_card_reveal(card, "상대 소환")
 			_hand_view_for(p).remove_card_by_id(card.id)
 			var tok := _spawn_token(card, Vector2i(r, c))
 			var tile_center: Vector2 = _tiles[r][c].get_center_global()
@@ -943,9 +964,13 @@ func _handle_event(ev: GameEvent) -> void:
 				await tok.play_drop_bounce()
 			else:
 				sound_mgr.play_sfx("card_summon", 0.06)
+				sound_mgr.play_sfx("card_place", 0.05, -2.0)
 				vfx_mgr.spawn_summon_ring(tile_center, card.get_race_color().lightened(0.2))
+				vfx_mgr.spawn_landing_dust(tile_center)
 				vfx_mgr.shake_control(_board_frame, 5.5, _dur(0.16))
 				await tok.play_summon_anim()
+			if _match_mode == "ai" and p == 2:
+				await get_tree().create_timer(_dur(0.14)).timeout
 			_push_history("✦", "[%s] %s 소환 (%d,%d)" % ["P1" if p == 1 else "P2", card.name, r + 1, c + 1], card.get_race_color())
 
 		GameEvent.Type.SPELL_CAST:
@@ -1006,11 +1031,16 @@ func _handle_event(ev: GameEvent) -> void:
 				await vfx_mgr.play_projectile(from_pos, target_pos, Color(0.44, 0.98, 0.78), _dur(0.24))
 				_push_history("💨", "[%s] 바람 정령 희생 → 이동 불가" % ("P1" if p == 1 else "P2"), Color(0.46, 0.94, 0.76))
 			else:
+				if _match_mode == "ai" and p == 2:
+					await _show_opponent_card_reveal(card, "상대 마법 시전")
 				var from_pos := Vector2(size.x * 0.5, size.y * 0.85 if p == 1 else size.y * 0.12)
 				sound_mgr.play_sfx("magic_cast", 0.05)
+				sound_mgr.play_sfx("magic_whoosh", 0.06, -2.5)
 				FloatingText.spawn(_vfx_layer, target_pos + Vector2(0, -24), card.name, Color(0.72, 0.86, 1.0), 20)
 				var proj_col := Color(0.32, 0.96, 0.54) if kind == "heal" else Color(0.92, 0.42, 1.0)
 				await vfx_mgr.play_projectile(from_pos, target_pos, proj_col, _dur(0.24))
+				if _match_mode == "ai" and p == 2:
+					await get_tree().create_timer(_dur(0.14)).timeout
 				_push_history("⚡", "[%s] 마법: %s" % ["P1" if p == 1 else "P2", card.name], Color(0.72, 0.52, 0.98))
 
 		GameEvent.Type.MOVE:
@@ -1051,12 +1081,26 @@ func _handle_event(ev: GameEvent) -> void:
 			var target_pos: Vector2 = _tiles[to_r][to_c].get_center_global()
 			if is_effect_dmg:
 				var from_pos: Vector2 = _tiles[from_r][from_c].get_center_global()
+				_last_attack_dir = (target_pos - from_pos).normalized()
+				_last_attack_had_impact = false
 				sound_mgr.play_sfx("magic_cast", 0.07)
 				await vfx_mgr.play_projectile(from_pos, target_pos, Color(0.88, 0.44, 1.0), _dur(0.22))
 			elif is_instance_valid(tok):
-				await tok.play_attack_lunge(target_pos)
-				# 1-A 묵직한 타격감: 충돌 직후 짧은 히트스톱
-				await get_tree().create_timer(_dur(0.05)).timeout
+				var atk_dir := (target_pos - tok.get_center_global()).normalized()
+				_last_attack_dir = atk_dir
+				_last_attack_had_impact = true
+				var atk_val := attacker.get_effective_atk()
+				var is_heavy := atk_val >= 4
+				var power := clampf(0.88 + float(atk_val) * 0.12, 0.9, 1.55)
+				var hitstop := _dur(0.09 if is_heavy else 0.07)
+				var on_impact := func() -> void:
+					sound_mgr.play_sfx("attack_hit", 0.08, 1.0)
+					sound_mgr.play_sfx("impact_thud", 0.05, -2.0)
+					sound_mgr.play_sfx("sword_clash", 0.08, -5.0)
+					vfx_mgr.play_impact(target_pos, atk_dir, power)
+					FloatingText.spawn_impact(_vfx_layer, target_pos + Vector2(0, -14), "쾅!", Color(1.0, 0.94, 0.44), 44 if is_heavy else 38)
+					vfx_mgr.shake_control(_board_frame, 11.0 if is_heavy else 7.0, _dur(0.18))
+				await tok.play_attack_lunge(target_pos, on_impact, hitstop)
 			var def_name := defender.name if defender != null else "대상"
 			_push_history("⚔", "%s → %s 공격" % [attacker.name, def_name], Color(0.96, 0.46, 0.24))
 
@@ -1073,7 +1117,9 @@ func _handle_event(ev: GameEvent) -> void:
 				vfx_mgr.spawn_shield_burst(center)
 				FloatingText.spawn(_vfx_layer, center + Vector2(0, -18), "DEF -%d" % def_absorbed, Color(0.42, 0.78, 1.0), 22)
 			if hp_lost > 0:
-				sound_mgr.play_sfx("attack_hit", 0.07)
+				if not _last_attack_had_impact or is_effect_dmg:
+					sound_mgr.play_sfx("attack_hit", 0.08, 1.0)
+					sound_mgr.play_sfx("impact_thud", 0.05, -2.0)
 				vfx_mgr.spawn_hit_burst(center, is_effect_dmg)
 				var col := Color(0.92, 0.48, 1.0) if is_effect_dmg else Color(1.0, 0.26, 0.22)
 				FloatingText.spawn(_vfx_layer, center + Vector2(0, 8), "-%d" % hp_lost, col, 32 if hp_lost >= 4 else 28)
@@ -1082,10 +1128,13 @@ func _handle_event(ev: GameEvent) -> void:
 				vfx_mgr.play_screen_flash(Color(1.0, 0.24, 0.16), 0.22, 0.16)
 			var shake_str := minf(16.0, 6.0 + float(hp_lost) * 2.6 + float(def_absorbed) * 1.0)
 			vfx_mgr.shake_control(_board_frame, shake_str, _dur(0.22))
+			var kb_dir := Vector2.ZERO if is_effect_dmg else _last_attack_dir
+			var kb_px := clampf(6.0 + float(hp_lost + def_absorbed) * 1.5, 6.0, 12.0)
+			_last_attack_had_impact = false
 			var tok: BoardToken = _tokens_by_id.get(card.id)
 			if is_instance_valid(tok):
-				tok.refresh(engine.current_player == 1)
-				await tok.play_hit_shake()
+				tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c), engine.turn_number)
+				await tok.play_hit_shake(kb_dir, kb_px)
 
 		GameEvent.Type.HEAL:
 			var card: CardData = ev.payload["card"]
@@ -1169,14 +1218,22 @@ func _handle_event(ev: GameEvent) -> void:
 				await vfx_mgr.play_fang_bite(center)
 				FloatingText.spawn(_vfx_layer, center, label, Color(1.0, 0.22, 0.24), 26)
 				if is_instance_valid(tok):
-					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c))
+					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c), engine.turn_number)
 					tok.play_stat_buff_flash(stat, Color(1.0, 0.20, 0.22))
 			else:
-				sound_mgr.play_sfx("heal", 0.08)
+				var buff_sfx := "heal"
+				match stat:
+					"track":
+						buff_sfx = "gear_winch"
+					"thunder_dot", "immobile":
+						buff_sfx = "magic_cast"
+					"return", "enemy_return":
+						buff_sfx = "emerald_chime"
+				sound_mgr.play_sfx(buff_sfx, 0.06)
 				vfx_mgr.spawn_summon_ring(center, text_col)
 				FloatingText.spawn(_vfx_layer, center, label, text_col, 24)
 				if is_instance_valid(tok):
-					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c))
+					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c), engine.turn_number)
 					tok.play_stat_buff_flash(stat, text_col)
 				await get_tree().create_timer(_dur(0.24)).timeout
 			_push_history("▲", "%s %s" % [card.name, label], text_col)
@@ -1278,6 +1335,9 @@ func _handle_event(ev: GameEvent) -> void:
 				msg = "상대 항복 — 승리!" if w == 1 else "항복 — 패배..."
 			if w == 1 or _match_mode == "local_2p":
 				sound_mgr.play_sfx("victory", 0.0)
+				sound_mgr.play_sfx("emerald_chime", 0.02, -3.0)
+				var b_center := _board_frame.global_position + _board_frame.size * 0.5
+				vfx_mgr.play_victory_wave(b_center, maxf(_board_frame.size.x, _board_frame.size.y) * 0.95)
 			else:
 				sound_mgr.play_sfx("destroy", 0.0)
 			await _show_banner(msg, _dur(1.1))
@@ -1388,14 +1448,18 @@ func _build_race_select_modal() -> void:
 		p2_row.add_child(b)
 		_p2_race_btns[rk] = b
 
+	_race_modal_ai_box = VBoxContainer.new()
+	_race_modal_ai_box.add_theme_constant_override("separation", 10)
+	vbox.add_child(_race_modal_ai_box)
+
 	var diff_lbl := Label.new()
 	diff_lbl.text = "AI 난이도"
 	diff_lbl.add_theme_color_override("font_color", Color(0.95, 0.86, 0.56))
-	vbox.add_child(diff_lbl)
+	_race_modal_ai_box.add_child(diff_lbl)
 
 	var diff_row := HBoxContainer.new()
 	diff_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(diff_row)
+	_race_modal_ai_box.add_child(diff_row)
 	for pair in [["easy", "하"], ["normal", "중"], ["hard", "상"]]:
 		var dk: String = pair[0]
 		var dl: String = pair[1]
@@ -1409,6 +1473,28 @@ func _build_race_select_modal() -> void:
 		)
 		diff_row.add_child(db_btn)
 		_ai_diff_btns[dk] = db_btn
+
+	var order_lbl := Label.new()
+	order_lbl.text = "선공 / 후공"
+	order_lbl.add_theme_color_override("font_color", Color(0.95, 0.86, 0.56))
+	_race_modal_ai_box.add_child(order_lbl)
+
+	var order_row := HBoxContainer.new()
+	order_row.add_theme_constant_override("separation", 8)
+	_race_modal_ai_box.add_child(order_row)
+	for pair in [["player", "선공 (나)"], ["ai", "후공 (AI)"], ["random", "랜덤"]]:
+		var ok: String = pair[0]
+		var ol: String = pair[1]
+		var ob_btn := Button.new()
+		ob_btn.text = ol
+		ob_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ob_btn.custom_minimum_size = Vector2(0, 38)
+		ob_btn.pressed.connect(func() -> void:
+			_ai_first_player = ok
+			_refresh_race_modal_buttons()
+		)
+		order_row.add_child(ob_btn)
+		_ai_first_btns[ok] = ob_btn
 
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 10)
@@ -1430,6 +1516,7 @@ func _build_race_select_modal() -> void:
 		sess.p1_race = _p1_race_pick
 		sess.p2_race = _p2_race_pick
 		sess.ai_difficulty = _ai_difficulty
+		sess.ai_first_player = _ai_first_player
 		_race_modal_backdrop.visible = false
 		_start_match()
 	)
@@ -1447,10 +1534,13 @@ func _go_to_lobby() -> void:
 	sess.p1_race = _p1_race_pick
 	sess.p2_race = _p2_race_pick
 	sess.ai_difficulty = _ai_difficulty
+	sess.ai_first_player = _ai_first_player
 	get_tree().change_scene_to_file(sess.SCENE_MAIN_MENU)
 
 
 func _refresh_race_modal_buttons() -> void:
+	if _race_modal_ai_box != null:
+		_race_modal_ai_box.visible = (_match_mode != "local_2p")
 	for rk in _p1_race_btns.keys():
 		var b: Button = _p1_race_btns[rk]
 		b.modulate = Color(0.65, 1.15, 0.72) if rk == _p1_race_pick else Color(0.75, 0.75, 0.78)
@@ -1460,6 +1550,9 @@ func _refresh_race_modal_buttons() -> void:
 	for dk in _ai_diff_btns.keys():
 		var b: Button = _ai_diff_btns[dk]
 		b.modulate = Color(1.15, 0.98, 0.58) if dk == _ai_difficulty else Color(0.75, 0.75, 0.78)
+	for ok in _ai_first_btns.keys():
+		var b: Button = _ai_first_btns[ok]
+		b.modulate = Color(1.15, 0.98, 0.58) if ok == _ai_first_player else Color(0.75, 0.75, 0.78)
 
 
 func _get_token_slot_global_pos(r: int, c: int, _cat: CardData.Category) -> Vector2:
@@ -1552,10 +1645,8 @@ func _draw_board_split_overlay() -> void:
 		Vector2(x0, mid_y), Vector2(x0, y1), Vector2(x1, y1), Vector2(x1, mid_y)
 	]), bot_col, 4.0)
 
-	# 2행과 3행 사이 중앙 가로 전선 경계선 (확연한 2분할 바)
-	_board_split_overlay.draw_line(Vector2(x0 - 6.0, mid_y - 2.5), Vector2(x1 + 6.0, mid_y - 2.5), top_col, 2.5)
-	_board_split_overlay.draw_line(Vector2(x0 - 6.0, mid_y + 2.5), Vector2(x1 + 6.0, mid_y + 2.5), bot_col, 2.5)
-	_board_split_overlay.draw_line(Vector2(x0 - 8.0, mid_y), Vector2(x1 + 8.0, mid_y), Color(1.0, 0.92, 0.62, 0.96), 2.5)
+	# 2행과 3행 사이 중앙 가로 전선 경계선 (가로선 하나만)
+	_board_split_overlay.draw_line(Vector2(x0 - 8.0, mid_y), Vector2(x1 + 8.0, mid_y), Color(1.0, 0.92, 0.62, 0.96), 3.0)
 
 	# 좌·중앙·우 경계 마름모 장식
 	for mx in [x0, (x0 + x1) * 0.5, x1]:
@@ -1592,8 +1683,12 @@ func _sync_all_board_visuals() -> void:
 			tok.global_position = _get_token_slot_global_pos(r, c, tok.card_data.category)
 
 			var has_act := is_active_turn and not engine.get_active_specs(tid).is_empty()
+			if not has_act and is_active_turn and co_mode != "" and tok.card_data.category == CardData.Category.BUILDING:
+				var housed_u := engine.get_unit_at(r, c)
+				if housed_u != null and housed_u.owner == tok.card_data.owner:
+					has_act = not engine.get_active_specs(housed_u.id).is_empty()
 			var eff_spd := engine.get_effective_speed(tok.card_data, r, c) if tok.card_data.is_train() else -1
-			tok.refresh(is_active_turn, has_act, ap, eff_spd)
+			tok.refresh(is_active_turn, has_act, ap, eff_spd, engine.turn_number)
 			var is_flipped: bool = bool(_flipped_cells.get(Vector2i(r, c), false))
 			tok.set_coexist_badge(co_mode, is_flipped)
 			var partner_c: CardData = null
@@ -1607,6 +1702,50 @@ func _trigger_emerald_wave() -> void:
 	sound_mgr.play_sfx("emerald_chime", 0.04, 1.0)
 	var board_center := _board_frame.global_position + _board_frame.size * 0.5
 	vfx_mgr.play_emerald_wave(board_center, maxf(_board_frame.size.x, _board_frame.size.y) * 0.85)
+
+
+func _show_opponent_card_reveal(card: CardData, action_tag: String) -> void:
+	if _vfx_layer == null or card == null:
+		return
+	var wrap := VBoxContainer.new()
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	wrap.add_theme_constant_override("separation", 6)
+	wrap.position = Vector2(maxf(72.0, size.x * 0.08), maxf(120.0, size.y * 0.26))
+	wrap.modulate = Color(1, 1, 1, 0)
+	wrap.scale = Vector2(0.84, 0.84)
+
+	var tag_lbl := Label.new()
+	tag_lbl.text = action_tag
+	tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tag_lbl.add_theme_font_size_override("font_size", 14)
+	tag_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.48))
+	tag_lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.05, 0.96))
+	tag_lbl.add_theme_constant_override("outline_size", 4)
+	tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(tag_lbl)
+
+	var cv := CardView.new()
+	cv.is_preview_mode = true
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cv.setup(card, false, false)
+	wrap.add_child(cv)
+
+	_vfx_layer.add_child(wrap)
+
+	var tw_in := wrap.create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw_in.tween_property(wrap, "modulate:a", 1.0, _dur(0.14))
+	tw_in.tween_property(wrap, "scale", Vector2.ONE, _dur(0.18))
+	await tw_in.finished
+	await get_tree().create_timer(_dur(0.55)).timeout
+
+	if is_instance_valid(wrap):
+		var tw_out := wrap.create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw_out.tween_property(wrap, "modulate:a", 0.0, _dur(0.16))
+		tw_out.tween_property(wrap, "position:y", wrap.position.y - 18.0, _dur(0.16))
+		await tw_out.finished
+	if is_instance_valid(wrap):
+		wrap.queue_free()
 
 
 func _push_history(icon_text: String, summary: String, border_col: Color) -> void:
@@ -1792,8 +1931,12 @@ func _show_warning_notice(msg: String) -> void:
 func _show_vs_intro(p1_race_name: String, p2_race_name: String) -> void:
 	if _overlays == null:
 		return
-	var p2_prefix := "P2 · " if _match_mode == "local_2p" else "AI · "
-	await _overlays.show_vs_intro("P1 · %s" % p1_race_name, "%s%s" % [p2_prefix, p2_race_name], _speed_mult)
+	if _match_mode == "local_2p":
+		await _overlays.show_vs_intro("P1 · %s" % p1_race_name, "P2 · %s" % p2_race_name, _speed_mult)
+	else:
+		var p1_order := "선공" if engine.first_player == 1 else "후공"
+		var p2_order := "선공" if engine.first_player == 2 else "후공"
+		await _overlays.show_vs_intro("P1 (%s) · %s" % [p1_order, p1_race_name], "AI (%s) · %s" % [p2_order, p2_race_name], _speed_mult)
 
 
 func _show_hero_cutin(hero_card: CardData) -> void:

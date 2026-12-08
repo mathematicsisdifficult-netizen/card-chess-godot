@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_test_ai_takes_immediate_win()
 	_test_ai_difficulties_and_full_match()
 	_test_ai_uses_race_actives_generically()
+	_test_first_player_selection_and_turn_order()
 
 	print("AIPlayer Test Summary: %d passed, %d failed" % [passed, failed])
 	quit(0 if failed == 0 else 1)
@@ -117,3 +118,36 @@ func _test_ai_uses_race_actives_generically() -> void:
 	var ai := load("res://scripts/core/AIPlayer.gd") as GDScript
 	ai.run_turn(eng, 1, "hard")
 	_assert(eng.get_unit_at(1, 1) == null, "Hard AI generically uses Hook Butcher's hook_execute active to kill enemy")
+
+
+func _test_first_player_selection_and_turn_order() -> void:
+	var sess := load("res://scripts/core/GameSession.gd") as GDScript
+	var orig_mode: String = sess.match_mode
+	var orig_first: String = sess.ai_first_player
+	sess.match_mode = "ai"
+	_assert(sess.resolve_first_player("player") == 1, "GameSession.resolve_first_player('player') returns 1")
+	_assert(sess.resolve_first_player("ai") == 2, "GameSession.resolve_first_player('ai') returns 2")
+	var rand_pick: int = sess.resolve_first_player("random")
+	_assert(rand_pick == 1 or rand_pick == 2, "GameSession.resolve_first_player('random') returns 1 or 2")
+	sess.match_mode = "local_2p"
+	_assert(sess.resolve_first_player("ai") == 1, "GameSession.resolve_first_player always returns 1 in local_2p")
+	sess.match_mode = orig_mode
+	sess.ai_first_player = orig_first
+
+	var eng := GameEngine.new()
+	var start_evs := eng.start_new_game("slaughter_orc", "treelord_elf", 2)
+	_assert(eng.first_player == 2, "Engine records first_player == 2 when AI goes first")
+	_assert(eng.current_player == 2, "Engine starts turn 1 with current_player == 2")
+	_assert(eng.turn_number == 1, "Engine starts at turn_number == 1")
+	_assert(int(start_evs[0].payload.get("first_player", 0)) == 2, "GAME_START event includes first_player == 2")
+
+	var cloned := eng.clone_state()
+	_assert(cloned.first_player == 2 and cloned.current_player == 2, "clone_state preserves first_player and current_player")
+
+	var ai := load("res://scripts/core/AIPlayer.gd") as GDScript
+	var ai_evs: Array[GameEvent] = ai.run_turn(eng, 2, "normal")
+	_assert(not ai_evs.is_empty(), "AI executes opening turn 1 cleanly")
+	_assert(eng.turn_number == 2 and eng.current_player == 1, "After AI turn 1, turn 2 belongs to player 1")
+	eng.draw_card(1, CardData.Category.UNIT)
+	eng.end_turn()
+	_assert(eng.turn_number == 3 and eng.current_player == 2, "After P1 turn 2, turn 3 alternates back to player 2")

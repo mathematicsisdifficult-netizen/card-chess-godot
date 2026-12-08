@@ -1,12 +1,24 @@
 class_name BattlefieldThemeLayer
 extends Control
 
-## 전장 테이블 2분할 종족 테마 & 구석 프롭 데코 레이어
-## - 상단 절반 (적 진영 / 아군 기준 3~4행): P2 종족 테마 & 구석 프롭
-## - 하단 절반 (아군 진영 / 아군 기준 1~2행): P1 종족 테마 & 구석 프롭
-##   * 도살자 오크: 붉은 화로 톤 + 푸줏간 도마 + 고기 식칼
-##   * 트리로드 엘프: 숲빛 톤 + 구석 나무들 + 연하늘색 샘(물결 애니메이션)
-##   * 조종사 드워프: 대장간 황금 톤 + 회전하는 톱니바퀴 + 망치
+## 전장 테이블 가로 2분할 전체 배경 테마 레이어
+## - 상단 절반 (12시 / 적 진영 = P2 = p2_race): 적 종족 전체 배경 일러스트 + 분위기 파티클
+## - 하단 절반 (6시 / 아군 진영 = P1 = p1_race): 아군 종족 전체 배경 일러스트 + 분위기 파티클
+
+const ASSET_PATHS := [
+	["orc_forge", "res://assets/cards/orc_fire_strike.png"],
+	["orc_butcher", "res://assets/cards/orc_orc_butcher.png"],
+	["elf_forest", "res://assets/cards/elf_forest_priest.png"],
+	["elf_temple", "res://assets/cards/elf_sun_temple.png"],
+	["dwarf_factory", "res://assets/cards/dwarf_depot.png"],
+	["dwarf_mech", "res://assets/cards/dwarf_chief_mechanic.png"],
+	["cleaver", "res://assets/vfx/butcher_cleaver.png"],
+	["gear", "res://assets/vfx/dwarf_gear.png"],
+	["hammer", "res://assets/vfx/dwarf_hammer.png"],
+	["leaf", "res://assets/vfx/elf_leaf_swirl.png"],
+	["sun", "res://assets/vfx/elf_sun_rune.png"],
+	["deer", "res://assets/vfx/elf_deer.png"],
+]
 
 var p1_race: String = "slaughter_orc"
 var p2_race: String = "treelord_elf"
@@ -14,12 +26,13 @@ var split_y_override: float = -1.0
 var board_rect_override: Rect2 = Rect2()
 var _time: float = 0.0
 var _tex_cache := {}
+var _particle_seeds: Array[Dictionary] = []
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for pair in [["cleaver", "res://assets/vfx/butcher_cleaver.png"], ["gear", "res://assets/vfx/dwarf_gear.png"], ["hammer", "res://assets/vfx/dwarf_hammer.png"]]:
+	for pair in ASSET_PATHS:
 		var key: String = pair[0]
 		var path: String = pair[1]
 		if ResourceLoader.exists(path):
@@ -32,6 +45,23 @@ func _ready() -> void:
 			var img := Image.load_from_file(abs_path)
 			if img != null:
 				_tex_cache[key] = ImageTexture.create_from_image(img)
+	_init_particle_seeds()
+
+
+func _init_particle_seeds() -> void:
+	_particle_seeds.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261208
+	for i in 32:
+		_particle_seeds.append({
+			"u": rng.randf_range(0.02, 0.98),
+			"v": rng.randf_range(0.0, 1.0),
+			"speed": rng.randf_range(0.06, 0.14),
+			"drift": rng.randf_range(12.0, 34.0),
+			"freq": rng.randf_range(0.7, 1.6),
+			"phase": rng.randf_range(0.0, TAU),
+			"size": rng.randf_range(2.0, 3.6),
+		})
 
 
 func set_races(ally_race: String, enemy_race: String) -> void:
@@ -67,214 +97,159 @@ func _draw() -> void:
 
 	var mid_y := split_y_override if split_y_override > 10.0 else (h * 0.43)
 
-	# 1) 상단(적 진영: 2행 위) & 하단(아군 진영: 3행 아래) 종족별 전장 틴트
-	draw_rect(Rect2(0.0, 0.0, w, mid_y), _race_floor_tint(p2_race), true)
-	draw_rect(Rect2(0.0, mid_y, w, h - mid_y), _race_floor_tint(p1_race), true)
+	# 상단 절반 = 적 P2 배경 (12시)
+	var top_rect := Rect2(0.0, 0.0, w, mid_y)
+	_draw_half_background(p2_race, top_rect)
+	_draw_half_particles(p2_race, top_rect, 0)
 
-	# 2행~3행 경계선 기준 양 진영 전선 글로우 & 가로 분할선
-	draw_rect(Rect2(0.0, mid_y - 18.0, w, 18.0), _race_accent(p2_race, 0.16), true)
-	draw_rect(Rect2(0.0, mid_y, w, 18.0), _race_accent(p1_race, 0.16), true)
-	draw_line(Vector2(0.0, mid_y), Vector2(w, mid_y), Color(0.98, 0.86, 0.48, 0.68), 3.0)
-	draw_line(Vector2(0.0, mid_y - 4.0), Vector2(w, mid_y - 4.0), _race_accent(p2_race, 0.55), 2.5)
-	draw_line(Vector2(0.0, mid_y + 4.0), Vector2(w, mid_y + 4.0), _race_accent(p1_race, 0.55), 2.5)
+	# 하단 절반 = 아군 P1 배경 (6시)
+	var bot_rect := Rect2(0.0, mid_y, w, h - mid_y)
+	_draw_half_background(p1_race, bot_rect)
+	_draw_half_particles(p1_race, bot_rect, 16)
 
-	# 2) 상/하단 4구석 종족 프롭: 좌측 HUD(0.20w) ~ 보드 좌측, 보드 우측 ~ 우측 HUD(0.81w) 사이 빈 공간에 정확히 배치!
-	var left_x := w * 0.25
-	var right_x := w * 0.75
-	var top_prop_y := clampf(mid_y * 0.56, h * 0.16, mid_y - 52.0)
-	var bot_prop_y := clampf(mid_y + (h - mid_y) * 0.30, mid_y + 56.0, h * 0.72)
+	# 가로 분할선만 유지 (세로 분할 없음)
+	draw_rect(Rect2(0.0, mid_y - 14.0, w, 14.0), _race_accent(p2_race, 0.12), true)
+	draw_rect(Rect2(0.0, mid_y, w, 14.0), _race_accent(p1_race, 0.12), true)
+	draw_line(Vector2(0.0, mid_y), Vector2(w, mid_y), Color(0.98, 0.86, 0.48, 0.72), 3.0)
 
-	if board_rect_override.size.x > 40.0 and board_rect_override.size.y > 40.0:
-		var hud_left_edge := w * 0.202
-		var hud_right_edge := w * 0.805
-		var b_left := board_rect_override.position.x
-		var b_right := board_rect_override.position.x + board_rect_override.size.x
-		var b_top := board_rect_override.position.y
-		var b_bot := board_rect_override.position.y + board_rect_override.size.y
-		left_x = clampf((hud_left_edge + b_left) * 0.5, hud_left_edge + 38.0, b_left - 44.0)
-		right_x = clampf((b_right + hud_right_edge) * 0.5, b_right + 44.0, hud_right_edge - 38.0)
-		top_prop_y = lerpf(b_top, mid_y, 0.48)
-		bot_prop_y = lerpf(mid_y, b_bot, 0.52)
 
-	# 상단 2구석 (적 종족 프롭: 1~2행 좌/우)
-	_draw_race_props(p2_race, Vector2(left_x, top_prop_y), Vector2(right_x, top_prop_y), true)
+func _bg_art_key(race_id: String) -> String:
+	match race_id:
+		"slaughter_orc":
+			return "orc_forge"
+		"treelord_elf":
+			return "elf_forest"
+		"rail_dwarf":
+			return "dwarf_factory"
+		_:
+			return ""
 
-	# 하단 2구석 (아군 종족 프롭: 3~4행 좌/우)
-	_draw_race_props(p1_race, Vector2(left_x, bot_prop_y), Vector2(right_x, bot_prop_y), false)
+
+func _bg_art_secondary_key(race_id: String) -> String:
+	match race_id:
+		"slaughter_orc":
+			return "orc_butcher"
+		"treelord_elf":
+			return "elf_temple"
+		"rail_dwarf":
+			return "dwarf_mech"
+		_:
+			return ""
+
+
+func _draw_half_background(race_id: String, rect: Rect2) -> void:
+	if rect.size.x <= 1.0 or rect.size.y <= 1.0:
+		return
+	var key := _bg_art_key(race_id)
+	if not _tex_cache.has(key):
+		draw_rect(rect, _race_floor_tint(race_id), true)
+		draw_rect(rect, Color(0.02, 0.015, 0.01, 0.22), true)
+		return
+
+	# 1) 메인 배경 아트: COVER 스케일 + rect 영역으로 정확히 클리핑 (찌그러짐/경계 넘침 방지)
+	var tex: Texture2D = _tex_cache[key]
+	var ts := Vector2(tex.get_width(), tex.get_height())
+	var scale := maxf(rect.size.x / ts.x, rect.size.y / ts.y)
+	var ds := ts * scale
+	var dp := rect.position + (rect.size - ds) * 0.5
+	var src_rect := Rect2((rect.position - dp) / scale, rect.size / scale)
+	draw_texture_rect_region(tex, rect, src_rect, Color.WHITE)
+
+	# 2) 보조 배경 아트: alpha 0.35로 살짝 어긋나게 겹쳐 깊이감 추가
+	var sec_key := _bg_art_secondary_key(race_id)
+	if _tex_cache.has(sec_key):
+		var tex2: Texture2D = _tex_cache[sec_key]
+		var ts2 := Vector2(tex2.get_width(), tex2.get_height())
+		var scale2 := maxf(rect.size.x / ts2.x, rect.size.y / ts2.y)
+		var ds2 := ts2 * scale2
+		var dp2 := rect.position + (rect.size - ds2) * 0.5
+		var src_size2 := rect.size / scale2
+		var base_pos2 := (rect.position - dp2) / scale2
+		var off_pos2 := Vector2(
+			clampf(base_pos2.x + ts2.x * 0.06, 0.0, maxf(0.0, ts2.x - src_size2.x)),
+			clampf(base_pos2.y - ts2.y * 0.05, 0.0, maxf(0.0, ts2.y - src_size2.y))
+		)
+		draw_texture_rect_region(tex2, rect, Rect2(off_pos2, src_size2), Color(1.0, 1.0, 1.0, 0.35))
+
+	# 3) 종족 톤 통일 틴트 (alpha 0.45)
+	draw_rect(rect, _race_floor_tint(race_id), true)
+	# 4) 가독성 어두운 비네트 오버레이
+	draw_rect(rect, Color(0.02, 0.015, 0.01, 0.22), true)
+
+
+func _draw_half_particles(race_id: String, rect: Rect2, seed_offset: int) -> void:
+	if _particle_seeds.is_empty() or rect.size.x <= 10.0 or rect.size.y <= 10.0:
+		return
+	match race_id:
+		"slaughter_orc":
+			# 오크: 반 전체에 불티 12개 분포 (위로 천천히 상승)
+			for i in 12:
+				var s: Dictionary = _particle_seeds[(seed_offset + i) % _particle_seeds.size()]
+				var prog := fmod(float(s["v"]) + _time * float(s["speed"]), 1.0)
+				var px := clampf(
+					rect.position.x + float(s["u"]) * rect.size.x + sin(_time * float(s["freq"]) + float(s["phase"])) * float(s["drift"]),
+					rect.position.x + 4.0,
+					rect.end.x - 4.0
+				)
+				var py := lerpf(rect.end.y - 6.0, rect.position.y + 6.0, prog)
+				var a := sin(prog * PI) * 0.72
+				var r := float(s["size"])
+				draw_circle(Vector2(px, py), r, Color(1.0, 0.42, 0.14, a))
+				draw_circle(Vector2(px, py), r * 0.48, Color(1.0, 0.86, 0.46, a))
+		"treelord_elf":
+			# 엘프: 반 전체에 낙엽 14개 분포 (대각선으로 부드럽게 낙하)
+			for i in 14:
+				var s: Dictionary = _particle_seeds[(seed_offset + i) % _particle_seeds.size()]
+				var prog := fmod(float(s["v"]) + _time * float(s["speed"]) * 0.85, 1.0)
+				var px := clampf(
+					rect.position.x + float(s["u"]) * rect.size.x + sin(_time * float(s["freq"]) + float(s["phase"])) * float(s["drift"]),
+					rect.position.x + 6.0,
+					rect.end.x - 6.0
+				)
+				var py := lerpf(rect.position.y + 6.0, rect.end.y - 6.0, prog)
+				var a := sin(prog * PI) * 0.68
+				var col := Color(0.50, 0.94, 0.44, a) if i % 2 == 0 else Color(0.94, 0.82, 0.34, a * 0.9)
+				draw_set_transform(Vector2(px, py), _time * 1.4 + float(s["phase"]), Vector2(1.45, 0.68))
+				draw_circle(Vector2.ZERO, float(s["size"]), col)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		"rail_dwarf":
+			# 드워프: 반 전체에 황금 불꽃/잔광 12개 분포
+			for i in 12:
+				var s: Dictionary = _particle_seeds[(seed_offset + i) % _particle_seeds.size()]
+				var prog := fmod(float(s["v"]) + _time * float(s["speed"]) * 1.1, 1.0)
+				var px := clampf(
+					rect.position.x + float(s["u"]) * rect.size.x + cos(_time * float(s["freq"]) + float(s["phase"])) * float(s["drift"]) * 0.8,
+					rect.position.x + 4.0,
+					rect.end.x - 4.0
+				)
+				var py := lerpf(rect.end.y - 6.0, rect.position.y + 6.0, prog)
+				var a := sin(prog * PI) * 0.74
+				var r := float(s["size"])
+				draw_circle(Vector2(px, py), r * 1.15, Color(0.96, 0.72, 0.22, a * 0.45))
+				draw_circle(Vector2(px, py), r * 0.65, Color(1.0, 0.92, 0.56, a))
 
 
 func _race_floor_tint(race_id: String) -> Color:
+	# data/races.json theme.art_bg 팔레트 기준 (alpha 0.45)
 	match race_id:
 		"slaughter_orc":
-			return Color(0.46, 0.06, 0.06, 0.48)
+			return Color(0.28, 0.11, 0.10, 0.45)
 		"treelord_elf":
-			return Color(0.05, 0.34, 0.16, 0.46)
+			return Color(0.12, 0.26, 0.17, 0.45)
 		"rail_dwarf":
-			return Color(0.38, 0.25, 0.06, 0.46)
+			return Color(0.26, 0.20, 0.12, 0.45)
 		_:
-			return Color(0.14, 0.12, 0.10, 0.28)
+			return Color(0.14, 0.12, 0.10, 0.42)
 
 
 func _race_accent(race_id: String, alpha: float) -> Color:
+	# data/races.json theme.border 팔레트 기준
 	match race_id:
 		"slaughter_orc":
-			return Color(0.92, 0.22, 0.18, alpha)
+			return Color(0.76, 0.24, 0.18, alpha)
 		"treelord_elf":
-			return Color(0.28, 0.88, 0.48, alpha)
+			return Color(0.32, 0.72, 0.38, alpha)
 		"rail_dwarf":
-			return Color(0.94, 0.72, 0.24, alpha)
+			return Color(0.84, 0.62, 0.22, alpha)
 		_:
 			return Color(0.76, 0.66, 0.44, alpha)
-
-
-func _draw_race_props(race_id: String, left_pos: Vector2, right_pos: Vector2, is_top: bool) -> void:
-	match race_id:
-		"slaughter_orc":
-			_draw_orc_butcher_corner(left_pos, is_top)
-			_draw_orc_embers(right_pos)
-		"treelord_elf":
-			_draw_elf_trees_corner(left_pos)
-			_draw_elf_spring_corner(right_pos)
-		"rail_dwarf":
-			_draw_dwarf_gears_corner(left_pos)
-			_draw_dwarf_hammer_corner(right_pos)
-
-
-func _draw_orc_butcher_corner(pos: Vector2, is_top: bool) -> void:
-	# 푸줏간 나무 도마 + 구석에 꽂힌 고기 식칼
-	var board_rect := Rect2(pos + Vector2(-58, -32), Vector2(116, 64))
-	draw_rect(board_rect, Color(0.28, 0.16, 0.11, 0.86), true)
-	draw_rect(board_rect, Color(0.56, 0.14, 0.12, 0.90), false, 2.5)
-	# 도마 위 붉은 자국
-	draw_circle(pos + Vector2(-14, 6), 14.0, Color(0.58, 0.05, 0.06, 0.62))
-	draw_circle(pos + Vector2(6, 12), 9.0, Color(0.64, 0.07, 0.08, 0.56))
-
-	# 고기 자르는 식칼 (카드 일러스트 수준 스프라이트 우선 렌더링)
-	var rot := 0.32 if is_top else -0.32
-	if _tex_cache.has("cleaver"):
-		var tex: Texture2D = _tex_cache["cleaver"]
-		var draw_w := 124.0
-		var draw_h := draw_w * (float(tex.get_height()) / maxf(1.0, float(tex.get_width())))
-		draw_set_transform(pos + Vector2(8, -6), rot, Vector2.ONE)
-		draw_texture_rect(tex, Rect2(-draw_w * 0.5, -draw_h * 0.5, draw_w, draw_h), false, Color(0.95, 0.92, 0.90, 0.96))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		return
-	var xf := Transform2D(rot, pos + Vector2(12, -8))
-	var blade := PackedVector2Array([
-		xf * Vector2(-34, -18),
-		xf * Vector2(24, -18),
-		xf * Vector2(27, 15),
-		xf * Vector2(-34, 14),
-	])
-	draw_colored_polygon(blade, Color(0.72, 0.74, 0.78, 0.92))
-	var edge := PackedVector2Array([
-		xf * Vector2(-34, 8),
-		xf * Vector2(26, 9),
-		xf * Vector2(27, 15),
-		xf * Vector2(-34, 14),
-	])
-	draw_colored_polygon(edge, Color(0.84, 0.12, 0.14, 0.92))
-	draw_circle(xf * Vector2(-23, -8), 3.8, Color(0.14, 0.08, 0.06, 0.95))
-	var handle := PackedVector2Array([
-		xf * Vector2(24, -11),
-		xf * Vector2(54, -9),
-		xf * Vector2(54, 2),
-		xf * Vector2(24, 0),
-	])
-	draw_colored_polygon(handle, Color(0.38, 0.22, 0.12, 0.95))
-
-
-func _draw_orc_embers(pos: Vector2) -> void:
-	# 붉은 화로 빛 + 일렁이는 불티
-	var pulse := 0.55 + 0.18 * sin(_time * 3.2)
-	draw_circle(pos, 46.0, Color(0.82, 0.12, 0.10, 0.18 * pulse))
-	draw_circle(pos, 26.0, Color(0.95, 0.22, 0.12, 0.26 * pulse))
-	for i in 5:
-		var ang := _time * 0.7 + float(i) * 1.25
-		var ep := pos + Vector2(cos(ang) * 28.0, sin(ang * 1.3) * 18.0 - fmod(_time * 18.0 + float(i) * 11.0, 26.0))
-		draw_circle(ep, 2.8, Color(1.0, 0.38, 0.22, 0.75))
-
-
-func _draw_elf_trees_corner(pos: Vector2) -> void:
-	# 구석 나무 군락 (3그루)
-	var tree_offsets := [Vector2(-32, 8), Vector2(4, -10), Vector2(36, 12)]
-	var scales := [0.85, 1.12, 0.90]
-	for i in tree_offsets.size():
-		var tp: Vector2 = pos + tree_offsets[i]
-		var sc: float = scales[i]
-		# 줄기
-		draw_rect(Rect2(tp + Vector2(-5.0 * sc, 6.0 * sc), Vector2(10.0 * sc, 24.0 * sc)), Color(0.34, 0.22, 0.14, 0.90), true)
-		# 잎사귀 캐노피 (3겹)
-		var sway := sin(_time * 1.6 + float(i)) * 2.0
-		draw_circle(tp + Vector2(sway, 0.0), 22.0 * sc, Color(0.12, 0.44, 0.22, 0.88))
-		draw_circle(tp + Vector2(-10.0 * sc + sway, 4.0 * sc), 16.0 * sc, Color(0.16, 0.56, 0.28, 0.88))
-		draw_circle(tp + Vector2(10.0 * sc + sway, -4.0 * sc), 15.0 * sc, Color(0.24, 0.68, 0.34, 0.88))
-
-
-func _draw_elf_spring_corner(pos: Vector2) -> void:
-	# 연하늘색 샘 (타원형 물웅덩이 + 은은한 물결)
-	var scale_y := 0.64
-	# 돌 테두리
-	draw_set_transform(pos, 0.0, Vector2(1.0, scale_y))
-	draw_circle(Vector2.ZERO, 48.0, Color(0.32, 0.44, 0.40, 0.75))
-	draw_circle(Vector2.ZERO, 42.0, Color(0.46, 0.84, 0.96, 0.84))
-	draw_circle(Vector2(-6, -4), 28.0, Color(0.66, 0.92, 1.0, 0.78))
-	# 물결 링 2개
-	var r1 := 10.0 + fmod(_time * 16.0, 28.0)
-	var a1 := (1.0 - (r1 - 10.0) / 28.0) * 0.75
-	draw_arc(Vector2.ZERO, r1, 0.0, TAU, 24, Color(0.90, 0.98, 1.0, a1), 2.0)
-	var r2 := 10.0 + fmod(_time * 16.0 + 14.0, 28.0)
-	var a2 := (1.0 - (r2 - 10.0) / 28.0) * 0.75
-	draw_arc(Vector2.ZERO, r2, 0.0, TAU, 24, Color(0.90, 0.98, 1.0, a2), 1.8)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
-func _draw_dwarf_gears_corner(pos: Vector2) -> void:
-	# 맞물려 회전하는 황금/강철 톱니바퀴 2개
-	_draw_prop_gear(pos + Vector2(-16, 4), 28.0, _time * 0.65, Color(0.76, 0.56, 0.22, 0.88))
-	_draw_prop_gear(pos + Vector2(26, -16), 20.0, -_time * 0.92, Color(0.56, 0.60, 0.66, 0.88))
-
-
-func _draw_dwarf_hammer_corner(pos: Vector2) -> void:
-	# 대장간 드워프 망치 (카드 일러스트 수준 스프라이트 우선 렌더링)
-	if _tex_cache.has("hammer"):
-		var tex: Texture2D = _tex_cache["hammer"]
-		var draw_h := 112.0
-		var draw_w := draw_h * (float(tex.get_width()) / maxf(1.0, float(tex.get_height())))
-		draw_set_transform(pos, 0.45, Vector2.ONE)
-		draw_texture_rect(tex, Rect2(-draw_w * 0.5, -draw_h * 0.5, draw_w, draw_h), false, Color(0.96, 0.94, 0.90, 0.96))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		_draw_prop_gear(pos + Vector2(-34, 24), 14.0, _time * 0.9, Color(0.84, 0.64, 0.26, 0.86))
-		return
-	var xf := Transform2D(-0.42, pos)
-	# 망치 자루
-	draw_colored_polygon(PackedVector2Array([
-		xf * Vector2(-42, -6), xf * Vector2(22, -6), xf * Vector2(22, 6), xf * Vector2(-42, 6)
-	]), Color(0.42, 0.26, 0.14, 0.92))
-	# 망치 머리
-	draw_colored_polygon(PackedVector2Array([
-		xf * Vector2(12, -26), xf * Vector2(46, -26), xf * Vector2(46, 26), xf * Vector2(12, 26)
-	]), Color(0.40, 0.44, 0.50, 0.94))
-	draw_polyline(PackedVector2Array([
-		xf * Vector2(12, -26), xf * Vector2(46, -26), xf * Vector2(46, 26), xf * Vector2(12, 26), xf * Vector2(12, -26)
-	]), Color(0.90, 0.70, 0.26, 0.90), 2.5)
-	_draw_prop_gear(pos + Vector2(-28, 22), 13.0, _time * 0.9, Color(0.84, 0.64, 0.26, 0.82))
-
-
-func _draw_prop_gear(center: Vector2, radius: float, rot: float, fill: Color) -> void:
-	if _tex_cache.has("gear"):
-		var tex: Texture2D = _tex_cache["gear"]
-		var d := radius * 2.4
-		draw_set_transform(center, rot, Vector2.ONE)
-		draw_texture_rect(tex, Rect2(-d * 0.5, -d * 0.5, d, d), false, Color(1.0, 1.0, 1.0, fill.a))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		return
-	var teeth := 9
-	for i in teeth:
-		var ang := rot + float(i) * TAU / float(teeth)
-		var p1 := center + Vector2(cos(ang), sin(ang)) * (radius * 0.76)
-		var p2 := center + Vector2(cos(ang), sin(ang)) * (radius * 1.18)
-		draw_line(p1, p2, fill, maxf(3.0, radius * 0.28))
-	draw_circle(center, radius * 0.84, fill)
-	draw_arc(center, radius * 0.84, 0.0, TAU, 20, fill.darkened(0.45), 2.0)
-	draw_circle(center, radius * 0.34, Color(0.10, 0.08, 0.06, fill.a))

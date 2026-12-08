@@ -16,7 +16,7 @@
           "label": "씨앗 심기"
         }
       },
-      "art_path": "res://assets/cards/elf_warrior.png",
+      "art_path": "res://assets/cards/elf_forest_priest.png",
       "collectible": true
     },
     {
@@ -36,7 +36,7 @@
           "label": "태양 펄스"
         }
       },
-      "art_path": "res://assets/cards/elf_mage.png",
+      "art_path": "res://assets/cards/elf_sun_priest.png",
       "collectible": true
     },
     {
@@ -75,7 +75,7 @@
           "heal": 1
         }
       },
-      "art_path": "res://assets/cards/elf_fortress.png",
+      "art_path": "res://assets/cards/elf_sun_temple.png",
       "collectible": true
     },
     {
@@ -154,7 +154,7 @@
         "value": 1,
         "duration_turn_ends": 3
       },
-      "art_path": "res://assets/cards/elf_rider.png",
+      "art_path": "res://assets/cards/elf_thunder.png",
       "collectible": true
     },
     {

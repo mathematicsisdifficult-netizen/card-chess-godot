@@ -37,15 +37,15 @@ func collect_active_specs(
 	# 사제 3종 (행동력 1 소모, 턴당 1회)
 	if card.meta.has("priest_spirit_summon") and not card.active_used_this_turn and has_full_action:
 		if not engine.get_active_targets(card.id, "priest_spirit_summon", 1).is_empty():
-			specs.append({"id": "priest_spirit_summon", "label": "정령 소환", "steps": 1})
+			specs.append({"id": "priest_spirit_summon", "label": "정령 소환(0/2)", "steps": 1})
 
 	if card.meta.has("priest_plant_seed") and not card.active_used_this_turn and has_full_action:
 		if not engine.get_active_targets(card.id, "priest_plant_seed", 1).is_empty():
-			specs.append({"id": "priest_plant_seed", "label": "씨앗 심기", "steps": 1})
+			specs.append({"id": "priest_plant_seed", "label": "씨앗 심기(나무)", "steps": 1})
 
 	if card.meta.has("priest_sun_pulse") and not card.active_used_this_turn and has_full_action:
 		if _has_sun_pulse_target(engine, card, r, c):
-			specs.append({"id": "priest_sun_pulse", "label": "태양 펄스", "steps": 0})
+			specs.append({"id": "priest_sun_pulse", "label": "태양 펄스(4방 ±1)", "steps": 0})
 
 	# 사원 액티브 (무비용, 턴당 1회)
 	if card.meta.has("temple_momentum_grant") and not card.active_used_this_turn:
@@ -55,12 +55,12 @@ func collect_active_specs(
 
 	if card.meta.has("temple_enemy_return_grant") and not card.active_used_this_turn:
 		if not engine.get_active_targets(card.id, "temple_enemy_return_grant", 1).is_empty():
-			specs.append({"id": "temple_enemy_return_grant", "label": "귀환 부여", "steps": 1})
+			specs.append({"id": "temple_enemy_return_grant", "label": "귀환 부여(적)", "steps": 1})
 
 	# 바람 정령: 자신을 제물로 현재 HP n만큼 적을 n턴 동안 이동 불가 상태로 만듦 (HP 1일 때는 발동 불가)
 	if (card.meta.has("spirit_sacrifice") or bool(card.meta.get("is_wind_spirit", false))) and not card.active_used_this_turn and card.hp > 1:
 		if not engine.get_active_targets(card.id, "spirit_sacrifice", 1).is_empty():
-			specs.append({"id": "spirit_sacrifice", "label": "정령 희생 (%d턴 이동불가)" % card.hp, "steps": 1})
+			specs.append({"id": "spirit_sacrifice", "label": "희생(%d턴 이동불가)" % card.hp, "steps": 1})
 
 	# 엔트로드: 엔트 소환 (행동력 1 소모)
 	if bool(card.meta.get("ent_summon", false)) and not card.active_used_this_turn and has_full_action:
@@ -71,7 +71,7 @@ func collect_active_specs(
 				if b != null and b.owner == card.owner and b.is_tree() and int(b.meta.get("tree_stage", 1)) >= 3 and engine.get_unit_at(tr, tc) == null:
 					has_mature_tree = true
 		if has_mature_tree:
-			specs.append({"id": "ent_summon", "label": "엔트 소환", "steps": 0})
+			specs.append({"id": "ent_summon", "label": "엔트 소환(고목→유닛)", "steps": 0})
 
 
 func get_active_targets(

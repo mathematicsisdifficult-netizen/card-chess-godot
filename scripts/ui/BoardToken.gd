@@ -33,6 +33,7 @@ var _track_arrow_up: Label
 var _track_arrow_down: Label
 var _track_arrow_left: Label
 var _track_arrow_right: Label
+var _status_row: HBoxContainer
 var _pulse_time: float = 0.0
 var _is_lifted: bool = false
 var _lift_base_y: float = 0.0
@@ -226,6 +227,16 @@ func _build_nodes() -> void:
 	_track_arrow_right.position = Vector2(TOKEN_SIZE.x - 7, TOKEN_SIZE.y * 0.5 - 10)
 	add_child(_track_arrow_right)
 
+	# 8) 상태 이상 / 특수 상태 상시 미니 배지 (천둥 DoT, 이동 불가, 귀환)
+	_status_row = HBoxContainer.new()
+	_status_row.position = Vector2(2, 16)
+	_status_row.custom_minimum_size = Vector2(TOKEN_SIZE.x - 4, 18)
+	_status_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_status_row.add_theme_constant_override("separation", 2)
+	_status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_row.visible = false
+	add_child(_status_row)
+
 
 func _make_track_arrow(glyph: String, col: Color) -> Label:
 	var lbl := Label.new()
@@ -282,7 +293,7 @@ func _make_badge(bg: Color, rim: Color, radius: int) -> Label:
 	return lbl
 
 
-func refresh(is_current_players_turn: bool = false, has_active_effect: bool = false, active_player: int = 1, effective_speed: int = -1) -> void:
+func refresh(is_current_players_turn: bool = false, has_active_effect: bool = false, active_player: int = 1, effective_speed: int = -1, current_turn: int = 0) -> void:
 	if card_data == null or _body == null:
 		return
 
@@ -380,6 +391,65 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 		_track_arrow_left.visible = is_horiz
 		_track_arrow_right.visible = is_horiz
 
+	_refresh_status_badges(current_turn)
+
+
+func _refresh_status_badges(current_turn: int) -> void:
+	if _status_row == null or card_data == null:
+		return
+	for ch in _status_row.get_children():
+		ch.queue_free()
+
+	var badges: Array[Dictionary] = []
+	var thunder_turns: int = int(card_data.meta.get("thunder_dot_turns", 0))
+	if thunder_turns > 0:
+		badges.append({
+			"text": "⚡%d" % thunder_turns,
+			"bg": Color(0.28, 0.16, 0.48, 0.94),
+			"border": Color(1.0, 0.86, 0.30, 0.98),
+			"fg": Color(1.0, 0.94, 0.54),
+		})
+
+	if current_turn > 0 and current_turn <= int(card_data.immobile_until_turn):
+		var left_turns: int = int(card_data.immobile_until_turn) - current_turn + 1
+		badges.append({
+			"text": "🔒%d" % left_turns,
+			"bg": Color(0.10, 0.30, 0.44, 0.94),
+			"border": Color(0.52, 0.92, 1.0, 0.98),
+			"fg": Color(0.84, 0.98, 1.0),
+		})
+
+	if bool(card_data.meta.get("return", false)) or bool(card_data.meta.get("enemy_return", false)):
+		badges.append({
+			"text": "↩",
+			"bg": Color(0.12, 0.36, 0.22, 0.94),
+			"border": Color(0.46, 0.98, 0.62, 0.96),
+			"fg": Color(0.82, 1.0, 0.88),
+		})
+
+	_status_row.visible = not badges.is_empty()
+	for b in badges:
+		var pill := Label.new()
+		pill.text = str(b["text"])
+		pill.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pill.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pill.add_theme_font_size_override("font_size", 10)
+		pill.add_theme_color_override("font_color", b["fg"])
+		pill.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.04, 0.95))
+		pill.add_theme_constant_override("outline_size", 2)
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var psb := StyleBoxFlat.new()
+		psb.bg_color = b["bg"]
+		psb.border_color = b["border"]
+		psb.set_border_width_all(1)
+		psb.set_corner_radius_all(6)
+		psb.content_margin_left = 4
+		psb.content_margin_right = 4
+		psb.content_margin_top = 1
+		psb.content_margin_bottom = 1
+		pill.add_theme_stylebox_override("normal", psb)
+		_status_row.add_child(pill)
+
 
 func set_coexist_badge(mode: String, is_flipped: bool) -> void:
 	if _coexist_ribbon == null or _back_peek == null:
@@ -463,7 +533,7 @@ func play_summon_anim() -> void:
 	await tw.finished
 
 
-func play_attack_lunge(target_global: Vector2) -> void:
+func play_attack_lunge(target_global: Vector2, on_impact_cb: Callable = Callable(), hitstop_sec: float = 0.0) -> void:
 	var orig_pos := global_position
 	var dir := (target_global - get_center_global()).normalized()
 	var pullback := orig_pos - dir * 16.0
@@ -474,19 +544,31 @@ func play_attack_lunge(target_global: Vector2) -> void:
 	var tw := create_tween()
 	tw.tween_property(self, "global_position", pullback, 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "global_position", impact, 0.11).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+	if on_impact_cb.is_valid():
+		tw.tween_callback(on_impact_cb)
+	if hitstop_sec > 0.0:
+		tw.tween_interval(hitstop_sec)
 	tw.tween_property(self, "global_position", orig_pos, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	await tw.finished
 	z_index = prev_z
 
 
-func play_hit_shake() -> void:
+func play_hit_shake(knockback_dir: Vector2 = Vector2.ZERO, knockback_px: float = 10.0) -> void:
 	var orig_pos := position
 	var tw := create_tween()
 	tw.tween_property(self, "modulate", Color(1.6, 0.45, 0.45, 1.0), 0.05)
-	tw.parallel().tween_property(self, "position", orig_pos + Vector2(8, -3), 0.04)
-	tw.tween_property(self, "position", orig_pos + Vector2(-8, 3), 0.05)
-	tw.tween_property(self, "position", orig_pos + Vector2(5, 0), 0.04)
-	tw.tween_property(self, "position", orig_pos, 0.04)
+	if knockback_dir.length_squared() > 0.001:
+		var kb := knockback_dir.normalized() * clampf(knockback_px, 6.0, 14.0)
+		var perp := Vector2(-kb.y, kb.x).normalized() * 3.5
+		tw.parallel().tween_property(self, "position", orig_pos + kb, 0.05).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		tw.tween_property(self, "position", orig_pos + kb * 0.35 + perp, 0.04)
+		tw.tween_property(self, "position", orig_pos - kb * 0.18 - perp * 0.6, 0.04)
+		tw.tween_property(self, "position", orig_pos, 0.06).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	else:
+		tw.parallel().tween_property(self, "position", orig_pos + Vector2(8, -3), 0.04)
+		tw.tween_property(self, "position", orig_pos + Vector2(-8, 3), 0.05)
+		tw.tween_property(self, "position", orig_pos + Vector2(5, 0), 0.04)
+		tw.tween_property(self, "position", orig_pos, 0.04)
 	tw.parallel().tween_property(self, "modulate", Color.WHITE, 0.10)
 	await tw.finished
 

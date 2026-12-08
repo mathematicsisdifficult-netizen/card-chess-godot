@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dclvc5wlqwixm"
+path="res://.godot/imported/엘프 브금 후보.mp3-2939240003fc0d55a9732cdce714d85b.mp3str"
+
+[deps]
+
+source_file="res://게임 브금/엘프 브금 후보.mp3"
+dest_files=["res://.godot/imported/엘프 브금 후보.mp3-2939240003fc0d55a9732cdce714d85b.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

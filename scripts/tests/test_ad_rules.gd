@@ -128,7 +128,7 @@ func _test_unit_and_building_behaviors() -> void:
 	_assert(archer.attack_chances == 0, "Archer loses attack chance after moving")
 
 	# 기동(+2) (momentum): 이동 전 ATK 0(공격 불가) -> 일반 이동 후 +2 -> 2회 이동 중첩 +4 -> 턴 종료 소멸
-	var wolf := CardData._make_template("wolf rider", CardData.Category.UNIT, "slaughter_orc", 0, 2, 0, "warrior", "", "", {"momentum": 2})
+	var wolf := CardData._make_template("늑대 기수", CardData.Category.UNIT, "slaughter_orc", 0, 2, 0, "warrior", "", "", {"momentum": 2})
 	wolf.id = 302
 	wolf.owner = 1
 	eng._grant_basic_actions(wolf)
@@ -246,7 +246,7 @@ func _test_slaughter_orc_mechanics() -> void:
 	eng.start_new_game("slaughter_orc", "treelord_elf")
 	eng.phase = GameEngine.Phase.PLAY
 
-	var db := CardData._make_template("double blade", CardData.Category.UNIT, "slaughter_orc", 3, 3, 0, "warrior", "", "", {"slaughter": true})
+	var db := CardData._make_template("쌍날 전사", CardData.Category.UNIT, "slaughter_orc", 3, 3, 0, "warrior", "", "", {"slaughter": true})
 	db.id = 601
 	db.owner = 1
 	eng._grant_basic_actions(db)
@@ -281,7 +281,7 @@ func _test_slaughter_orc_mechanics() -> void:
 	eng.attack_piece(601, 2, 2)
 	_assert(eng.get_card_at(2, 2) == null and eng.get_card_at(2, 1) == null, "Trap kills attacker on combat kill without spawning meat")
 
-	var promo_unit := CardData._make_template("double blade", CardData.Category.UNIT, "slaughter_orc", 3, 3, 0, "warrior", "", "", {"slaughter": true})
+	var promo_unit := CardData._make_template("쌍날 전사", CardData.Category.UNIT, "slaughter_orc", 3, 3, 0, "warrior", "", "", {"slaughter": true})
 	promo_unit.id = 605
 	promo_unit.owner = 1
 	eng.set_card_at(0, 0, promo_unit)
