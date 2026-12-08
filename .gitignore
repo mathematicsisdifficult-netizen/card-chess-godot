@@ -10,3 +10,7 @@
 *.swp
 Thumbs.db
 Desktop.ini
+
+# Sensitive / local notes
+music.md
+image.md

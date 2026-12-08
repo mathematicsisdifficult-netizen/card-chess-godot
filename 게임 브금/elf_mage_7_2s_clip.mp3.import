@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dnbpqw0yaopqh"
+path="res://.godot/imported/elf_mage_7_2s_clip.mp3-78e09120a212c036f07b3d4e2eb8af3e.mp3str"
+
+[deps]
+
+source_file="res://게임 브금/elf_mage_7_2s_clip.mp3"
+dest_files=["res://.godot/imported/elf_mage_7_2s_clip.mp3-78e09120a212c036f07b3d4e2eb8af3e.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

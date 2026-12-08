@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://drjm515dkb3hp"
+path="res://.godot/imported/orc_hero_slaughter_bgm_8s_loop.wav-de7891d64dfca4cf9a80c8e4da8199b1.sample"
+
+[deps]
+
+source_file="res://게임 브금/orc_hero_slaughter_bgm_8s_loop.wav"
+dest_files=["res://.godot/imported/orc_hero_slaughter_bgm_8s_loop.wav-de7891d64dfca4cf9a80c8e4da8199b1.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

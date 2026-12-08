@@ -333,12 +333,12 @@ func resolve_sun_temple_beam(axis: String, index: int) -> Array[GameEvent]:
 			if get_building_at(pt.x, pt.y) != t and get_unit_at(pt.x, pt.y) != t:
 				continue
 			if t.owner != caster_owner:
-				events.append_array(_apply_damage(t, dmg_val, pt.x, pt.y, true, beam_card, false))
+				events.append_array(_apply_damage(t, dmg_val, pt.x, pt.y, true, beam_card, false, "sun_temple_beam"))
 			elif t.hp < t.max_hp:
 				var before_hp := t.hp
 				t.hp = mini(t.max_hp, t.hp + heal_val)
 				events.append(GameEvent.make(GameEvent.Type.HEAL, {
-					"card": t, "amount": t.hp - before_hp, "r": pt.x, "c": pt.y, "hp_after": t.hp, "emerald_wave": true,
+					"card": t, "amount": t.hp - before_hp, "r": pt.x, "c": pt.y, "hp_after": t.hp, "fx_tag": "sun_heal",
 				}))
 
 	_sync_hero_auras()
@@ -566,14 +566,15 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 			if str(card.meta.get("space_effect", "")) == "tree_row":
 				graveyard[player].append(card)
 				events.append(GameEvent.make(GameEvent.Type.SPELL_CAST, {
-					"player": player, "card": card, "target_r": target_r, "target_c": target_c, "spell_kind": "heal",
+					"player": player, "card": card, "target_r": target_r, "target_c": target_c,
+					"spell_kind": "tree_row", "fx_tag": "greening_row",
 				}))
 				for c in COLS:
 					if is_cell_empty(target_r, c):
 						var tree := CardData.create_plain_tree(_alloc_id(), player, 1)
 						set_card_at(target_r, c, tree)
 						events.append(GameEvent.make(GameEvent.Type.SUMMON, {
-							"player": player, "card": tree, "r": target_r, "c": c,
+							"player": player, "card": tree, "r": target_r, "c": c, "fx_tag": "greening_seed",
 						}))
 				_sync_hero_auras()
 				events.append_array(_check_capture_victory())
@@ -609,7 +610,8 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 			if u != null and u.owner != player and (b == null or u.id != b.id):
 				targets.append(u)
 			events.append(GameEvent.make(GameEvent.Type.SPELL_CAST, {
-				"player": player, "card": card, "target_r": target_r, "target_c": target_c, "spell_kind": kind,
+				"player": player, "card": card, "target_r": target_r, "target_c": target_c,
+				"spell_kind": kind, "fx_tag": "thunder_strike",
 			}))
 			for t in targets:
 				t.meta["thunder_dot_turns"] = maxi(int(t.meta.get("thunder_dot_turns", 0)), dot_turns)
@@ -625,7 +627,8 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 		if kind == "damage":
 			var target := get_card_at(target_r, target_c)
 			if target != null:
-				events.append_array(_apply_damage(target, val, target_r, target_c, true, null, false))
+				var dmg_src := "fire_strike" if card.race == "slaughter_orc" else "default"
+				events.append_array(_apply_damage(target, val, target_r, target_c, true, null, false, dmg_src))
 		elif kind == "heal":
 			var target := get_card_at(target_r, target_c)
 			if target != null and target.hp < target.max_hp:
@@ -715,6 +718,8 @@ func move_piece(card_id: int, to_r: int, to_c: int) -> Array[GameEvent]:
 	var move_payload := {
 		"card": card, "from_r": from_r, "from_c": from_c, "to_r": to_r, "to_c": to_c,
 	}
+	if card.is_train():
+		move_payload["axis"] = card.track_axis
 	if card.category == CardData.Category.UNIT:
 		var host_at := get_building_at(to_r, to_c)
 		if host_at != null and host_at.is_tree():
@@ -768,6 +773,7 @@ func attack_piece(attacker_id: int, target_r: int, target_c: int) -> Array[GameE
 		attacker.move_chances = maxi(0, attacker.move_chances - 1)
 
 	var is_effect_dmg := attacker.category == CardData.Category.UNIT and attacker.behavior == "mage"
+	var atk_style := "archer" if attacker.behavior == "archer" else ("mage" if attacker.behavior == "mage" else ("train" if attacker.behavior == "train" else "melee"))
 	var total_dmg: int = attacker.get_effective_atk()
 	attacker.pending_attack_boost = 0
 	if defender.category == CardData.Category.BUILDING:
@@ -776,10 +782,11 @@ func attack_piece(attacker_id: int, target_r: int, target_c: int) -> Array[GameE
 	events.append(GameEvent.make(GameEvent.Type.ATTACK, {
 		"attacker": attacker, "defender": defender,
 		"from_r": from_r, "from_c": from_c, "to_r": target_r, "to_c": target_c,
-		"is_effect_damage": is_effect_dmg,
+		"is_effect_damage": is_effect_dmg, "attack_style": atk_style,
+		"damage_source": "mage_attack" if is_effect_dmg else "default",
 	}))
 
-	events.append_array(_apply_damage(defender, total_dmg, target_r, target_c, is_effect_dmg, attacker, not is_effect_dmg))
+	events.append_array(_apply_damage(defender, total_dmg, target_r, target_c, is_effect_dmg, attacker, not is_effect_dmg, "mage_attack" if is_effect_dmg else "default"))
 
 	_sync_hero_auras()
 	events.append_array(_check_capture_victory())
@@ -787,7 +794,7 @@ func attack_piece(attacker_id: int, target_r: int, target_c: int) -> Array[GameE
 
 
 ## 피해 계산 (전투/효과 피해 + 전투 흡혈 + 사망 트리거)
-func _apply_damage(target: CardData, raw_amount: int, r: int, c: int, is_effect_damage: bool, attacker: CardData = null, allow_slaughter: bool = true) -> Array[GameEvent]:
+func _apply_damage(target: CardData, raw_amount: int, r: int, c: int, is_effect_damage: bool, attacker: CardData = null, allow_slaughter: bool = true, damage_source: String = "default") -> Array[GameEvent]:
 	var events: Array[GameEvent] = []
 	var dmg: int = maxi(0, raw_amount)
 	var def_absorbed: int = 0
@@ -807,7 +814,7 @@ func _apply_damage(target: CardData, raw_amount: int, r: int, c: int, is_effect_
 
 	events.append(GameEvent.make(GameEvent.Type.DAMAGE, {
 		"card": target, "amount": dmg, "def_absorbed": def_absorbed, "hp_lost": hp_lost,
-		"is_effect_damage": is_effect_damage, "r": r, "c": c,
+		"is_effect_damage": is_effect_damage, "damage_source": damage_source, "r": r, "c": c,
 		"hp_after": target.hp, "def_after": target.defense,
 	}))
 
@@ -964,13 +971,15 @@ func _destroy_card_directly(
 
 	var winner_cand := _resolve_tribute_summon_winner(eligible_cands)
 
-	var is_dwarf_bldg_smash: bool = target.category == CardData.Category.BUILDING \
+	var is_dwarf_bldg_smash: bool = target.category == CardData.Category.BUILDING and not target.is_debris() \
 		and (str(races.get(killer_owner, "")) == "rail_dwarf" or (attacker != null and attacker.race == "rail_dwarf"))
 	var destroy_fx: String = str(tribute_ctx.get("forced_fx", ""))
 	if destroy_fx.is_empty():
 		var win_fx: String = str(winner_cand.get("destroy_fx", ""))
 		if not win_fx.is_empty():
 			destroy_fx = win_fx
+		elif target.is_debris() and bool(tribute_ctx.get("is_tribute", false)):
+			destroy_fx = "debris_salvage"
 		elif is_dwarf_bldg_smash:
 			destroy_fx = "dwarf_hammer_smash"
 	events.append(GameEvent.make(GameEvent.Type.DESTROY, {"card": target, "r": r, "c": c, "fx_tag": destroy_fx}))
@@ -1166,7 +1175,7 @@ func end_turn() -> Array[GameEvent]:
 				if ticks <= 0:
 					continue
 				var dot_dmg: int = maxi(1, int(t.meta.get("thunder_dot_damage", 1)))
-				events.append_array(_apply_damage(t, dot_dmg, r, c, true, null, false))
+				events.append_array(_apply_damage(t, dot_dmg, r, c, true, null, false, "thunder_strike"))
 				# 피해로 처치되었으면 _destroy_card_directly에서 효과 종료됨; 생존 시 잔여 턴 감소
 				if get_building_at(r, c) == t or get_unit_at(r, c) == t:
 					var left := ticks - 1

@@ -3,6 +3,13 @@ extends Label
 
 ## 데미지(-3), 치유(+3), 상태 변화 등을 전장 위에 띄우는 플로팅 텍스트 연출.
 
+static var speed_scale: float = 1.0
+
+
+static func _dur(sec: float) -> float:
+	return maxf(0.02, sec / maxf(0.25, speed_scale))
+
+
 static func spawn(parent: Node, global_pos: Vector2, text_value: String, color: Color, font_size: int = 28) -> void:
 	var ft := FloatingText.new()
 	ft.text = text_value
@@ -21,9 +28,9 @@ static func spawn(parent: Node, global_pos: Vector2, text_value: String, color: 
 
 	var tw := ft.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(ft, "scale", Vector2(1.2, 1.2), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ft, "global_position", ft.global_position + Vector2(0, -54), 0.68).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ft, "modulate:a", 0.0, 0.35).set_delay(0.35)
+	tw.tween_property(ft, "scale", Vector2(1.2, 1.2), _dur(0.14)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ft, "global_position", ft.global_position + Vector2(0, -54), _dur(0.68)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ft, "modulate:a", 0.0, _dur(0.35)).set_delay(_dur(0.35))
 	tw.chain().tween_callback(ft.queue_free)
 
 
@@ -52,10 +59,10 @@ static func spawn_impact(
 	ft.rotation = randf_range(-0.12, 0.12)
 
 	var tw := ft.create_tween()
-	tw.tween_property(ft, "scale", Vector2(1.35, 1.35), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(ft, "global_position", ft.global_position + Vector2(0, -14), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ft, "scale", Vector2(1.0, 1.0), 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(0.08)
-	tw.tween_property(ft, "modulate:a", 0.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(ft, "global_position", ft.global_position + Vector2(0, -30), 0.16)
+	tw.tween_property(ft, "scale", Vector2(1.35, 1.35), _dur(0.08)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(ft, "global_position", ft.global_position + Vector2(0, -14), _dur(0.08)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ft, "scale", Vector2(1.0, 1.0), _dur(0.09)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(_dur(0.08))
+	tw.tween_property(ft, "modulate:a", 0.0, _dur(0.16)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(ft, "global_position", ft.global_position + Vector2(0, -30), _dur(0.16))
 	tw.tween_callback(ft.queue_free)

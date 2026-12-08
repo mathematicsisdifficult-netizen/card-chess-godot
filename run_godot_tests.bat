@@ -26,8 +26,18 @@ echo === [4/5] Phase 3 UX/Modes/Tutorial Tests ===
 if errorlevel 1 exit /b 1
 
 echo.
-echo === [5/5] Phase 4A Refactor / Graveyard UI Tests ===
+echo === [5/6] Phase 4A Refactor / Graveyard UI Tests ===
 "%GODOT_CONSOLE%" --headless --path "%~dp0." --script "res://scripts/tests/test_phase4a_refactor.gd"
+if errorlevel 1 exit /b 1
+
+echo.
+echo === [6/7] VFX Event Metadata Regression Tests ===
+"%GODOT_CONSOLE%" --headless --path "%~dp0." --script "res://scripts/tests/test_vfx_event_metadata.gd"
+if errorlevel 1 exit /b 1
+
+echo.
+echo === [7/7] AI Train Axis Consistency Tests ===
+"%GODOT_CONSOLE%" --headless --path "%~dp0." --script "res://scripts/tests/test_ai_train_axis.gd"
 if errorlevel 1 exit /b 1
 
 echo.

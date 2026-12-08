@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cm4aumx74hjqw"
+path="res://.godot/imported/오크 전투 군악_30s.mp3-fe73b99e6bba072581512a8863fb5bb2.mp3str"
+
+[deps]
+
+source_file="res://게임 브금/오크 전투 군악_30s.mp3"
+dest_files=["res://.godot/imported/오크 전투 군악_30s.mp3-fe73b99e6bba072581512a8863fb5bb2.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

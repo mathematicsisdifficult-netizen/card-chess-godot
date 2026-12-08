@@ -3,6 +3,14 @@ extends RefCounted
 
 ## 엔진(GameEngine)이 상태 변경 후 연출 레이어(EventQueuePlayer)로 전달하는 단일 이벤트.
 ## 로직은 즉시 완료되고, 화면은 이 이벤트 배열을 순서대로 비동기(await) 재생한다.
+##
+## [절대 규칙]
+## GameEvent를 만들어 화면에 보이는 효과를 내려면 아래 중 최소 1개는 반드시 payload에 넣어라:
+##  - ATTACK -> attack_style
+##  - DAMAGE -> damage_source
+##  - SUMMON -> fx_tag
+##  - train MOVE / track BUFF -> axis
+## 없으면 generic VFX로 보이며, 그것은 버그다.
 
 enum Type {
 	GAME_START,

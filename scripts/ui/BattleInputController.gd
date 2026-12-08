@@ -389,7 +389,10 @@ func rebuild_active_buttons() -> void:
 func _add_active_button(cid: int, sp: Dictionary) -> void:
 	var btn := Button.new()
 	var lbl := str(sp["label"])
-	btn.text = "⚡ %s" % lbl
+	btn.text = "   %s" % lbl
+	var bolt_decal := ActiveBoltDecal.new()
+	bolt_decal.position = Vector2(8, 11)
+	btn.add_child(bolt_decal)
 	btn.tooltip_text = "액티브 효과: %s" % lbl
 	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	btn.add_theme_font_size_override("font_size", 13)
@@ -402,6 +405,23 @@ func _add_active_button(cid: int, sp: Dictionary) -> void:
 		btn.mouse_exited.connect(_clear_sun_pulse_preview)
 	btn.pressed.connect(func() -> void: on_active_button_pressed(cid, aid, steps))
 	_battle._active_box.add_child(btn)
+
+
+class ActiveBoltDecal extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(18, 20)
+		size = Vector2(18, 20)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := Vector2(9, 10)
+		draw_circle(c, 8.5, Color(0.56, 0.24, 0.96, 0.28))
+		var bolt := PackedVector2Array([
+			c + Vector2(2, -8), c + Vector2(-5, -1), c + Vector2(1, -1),
+			c + Vector2(-2, 8), c + Vector2(5, -2), c + Vector2(0, -2)
+		])
+		draw_colored_polygon(bolt, Color(1.0, 0.86, 0.26))
+		draw_line(c + Vector2(1, -6.5), c + Vector2(-1.5, 5.5), Color(1.0, 1.0, 0.94), 1.4)
 
 
 func _highlight_sun_pulse_preview(card_id: int) -> void:

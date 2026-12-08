@@ -21,19 +21,23 @@ var _portrait_tex: TextureRect
 var _name_shade: ColorRect
 var _name_lbl: Label
 var _sub_lbl: Label
-var _coexist_ribbon: Label
+var _coexist_ribbon: CoexistDecal
+var _coexist_partner_box: PanelContainer
+var _coexist_partner_crest: PartnerCrest
 var _coexist_partner_lbl: Label
 var _atk_lbl: Label
 var _hp_lbl: Label
 var _def_lbl: Label
 var _spd_lbl: Label
-var _move_dot: Panel
-var _atk_dot: Panel
-var _track_arrow_up: Label
-var _track_arrow_down: Label
-var _track_arrow_left: Label
-var _track_arrow_right: Label
+var _move_dot: ActionPip
+var _atk_dot: ActionPip
+var _track_arrow_up: TrackArrow
+var _track_arrow_down: TrackArrow
+var _track_arrow_left: TrackArrow
+var _track_arrow_right: TrackArrow
 var _status_row: HBoxContainer
+var _had_immobile_badge: bool = false
+var _last_track_axis: String = ""
 var _pulse_time: float = 0.0
 var _is_lifted: bool = false
 var _lift_base_y: float = 0.0
@@ -152,13 +156,13 @@ func _build_nodes() -> void:
 	_sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_sub_lbl)
 
-	# 3) 상단 중앙 행동력 도트 (초록 = 이동기회, 주황 = 공격기회 — 4모서리 스탯 보석과 균형 배치)
-	_move_dot = _make_action_dot(Color(0.28, 0.96, 0.48))
-	_move_dot.position = Vector2(35, 3)
+	# 3) 상단 중앙 행동력 보석 (16x16 ActionPip: 초록 = 이동, 주황 = 공격)
+	_move_dot = ActionPip.new("move")
+	_move_dot.position = Vector2(29, 1)
 	add_child(_move_dot)
 
-	_atk_dot = _make_action_dot(Color(1.0, 0.44, 0.24))
-	_atk_dot.position = Vector2(48, 3)
+	_atk_dot = ActionPip.new("attack")
+	_atk_dot.position = Vector2(47, 1)
 	add_child(_atk_dot)
 
 	# 4) 4모서리 입체 스탯 보석 (좌상단 속력, 우상단 방어력, 좌하단 공격력, 우하단 체력)
@@ -179,94 +183,67 @@ func _build_nodes() -> void:
 	_def_lbl.position = Vector2(TOKEN_SIZE.x - 24, -4)
 	add_child(_def_lbl)
 
-	# 5) 공존 상태 리본 (탑승 · 앞/뒤, 수용 · 앞/뒤)
-	_coexist_ribbon = Label.new()
-	_coexist_ribbon.position = Vector2(10, -10)
-	_coexist_ribbon.custom_minimum_size = Vector2(72, 18)
-	_coexist_ribbon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_coexist_ribbon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_coexist_ribbon.add_theme_font_size_override("font_size", 10)
-	_coexist_ribbon.add_theme_color_override("font_color", Color.WHITE)
-	_coexist_ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_coexist_ribbon.visible = false
+	# 5) 공존 상태 장식 데칼 (80x24 Control self draw)
+	_coexist_ribbon = CoexistDecal.new()
+	_coexist_ribbon.position = Vector2(6, -12)
 	add_child(_coexist_ribbon)
 
-	# 6) 4-③ 공존 파트너 상시 미니 배지 (뒷면 카드 이름 + 스탯)
+	# 6) 4-③ 공존 파트너 상시 미니 배지 (24x24 PartnerCrest + 이름/스탯)
+	_coexist_partner_box = PanelContainer.new()
+	_coexist_partner_box.position = Vector2(-12, -28)
+	_coexist_partner_box.custom_minimum_size = Vector2(TOKEN_SIZE.x + 24, 24)
+	_coexist_partner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.14, 0.11, 0.08, 0.94)
+	psb.border_color = Color(0.94, 0.76, 0.30, 0.92)
+	psb.set_border_width_all(1)
+	psb.set_corner_radius_all(6)
+	psb.set_content_margin_all(2)
+	_coexist_partner_box.add_theme_stylebox_override("panel", psb)
+	_coexist_partner_box.visible = false
+	add_child(_coexist_partner_box)
+
+	var phbox := HBoxContainer.new()
+	phbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	phbox.add_theme_constant_override("separation", 3)
+	phbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_coexist_partner_box.add_child(phbox)
+
+	_coexist_partner_crest = PartnerCrest.new()
+	phbox.add_child(_coexist_partner_crest)
+
 	_coexist_partner_lbl = Label.new()
-	_coexist_partner_lbl.position = Vector2(-10, -24)
-	_coexist_partner_lbl.custom_minimum_size = Vector2(TOKEN_SIZE.x + 20, 16)
 	_coexist_partner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_coexist_partner_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_coexist_partner_lbl.add_theme_font_size_override("font_size", 9)
 	_coexist_partner_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.72))
 	_coexist_partner_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.14, 0.11, 0.08, 0.94)
-	psb.border_color = Color(0.94, 0.76, 0.30, 0.92)
-	psb.set_border_width_all(1)
-	psb.set_corner_radius_all(5)
-	psb.set_content_margin_all(2)
-	_coexist_partner_lbl.add_theme_stylebox_override("normal", psb)
-	_coexist_partner_lbl.visible = false
-	add_child(_coexist_partner_lbl)
+	phbox.add_child(_coexist_partner_lbl)
 
-	# 7) 열차 노선 방향 화살표 (세로 = 상하 ▲▼, 가로 = 좌우 ◀▶)
-	_track_arrow_up = _make_track_arrow("▲", Color(1.0, 0.86, 0.36))
-	_track_arrow_up.position = Vector2(TOKEN_SIZE.x * 0.5 - 11, -14)
+	# 7) 열차 노선 방향 화살표 (30x22 철판+리벳+스페큘러 self draw)
+	_track_arrow_up = TrackArrow.new("up", Color(1.0, 0.86, 0.36))
+	_track_arrow_up.position = Vector2(TOKEN_SIZE.x * 0.5 - 15, -16)
 	add_child(_track_arrow_up)
 
-	_track_arrow_down = _make_track_arrow("▼", Color(1.0, 0.86, 0.36))
-	_track_arrow_down.position = Vector2(TOKEN_SIZE.x * 0.5 - 11, TOKEN_SIZE.y - 4)
+	_track_arrow_down = TrackArrow.new("down", Color(1.0, 0.86, 0.36))
+	_track_arrow_down.position = Vector2(TOKEN_SIZE.x * 0.5 - 15, TOKEN_SIZE.y - 6)
 	add_child(_track_arrow_down)
 
-	_track_arrow_left = _make_track_arrow("◀", Color(0.46, 0.96, 0.92))
-	_track_arrow_left.position = Vector2(-15, TOKEN_SIZE.y * 0.5 - 10)
+	_track_arrow_left = TrackArrow.new("left", Color(0.46, 0.96, 0.92))
+	_track_arrow_left.position = Vector2(-17, TOKEN_SIZE.y * 0.5 - 15)
 	add_child(_track_arrow_left)
 
-	_track_arrow_right = _make_track_arrow("▶", Color(0.46, 0.96, 0.92))
-	_track_arrow_right.position = Vector2(TOKEN_SIZE.x - 7, TOKEN_SIZE.y * 0.5 - 10)
+	_track_arrow_right = TrackArrow.new("right", Color(0.46, 0.96, 0.92))
+	_track_arrow_right.position = Vector2(TOKEN_SIZE.x - 5, TOKEN_SIZE.y * 0.5 - 15)
 	add_child(_track_arrow_right)
 
-	# 8) 상태 이상 / 특수 상태 상시 미니 배지 (천둥 DoT, 이동 불가, 귀환)
+	# 8) 상태 이상 / 특수 상태 38x38 StatusEmblem 배지 (왼쪽 위 -10,-14 근처)
 	_status_row = HBoxContainer.new()
-	_status_row.position = Vector2(2, 16)
-	_status_row.custom_minimum_size = Vector2(TOKEN_SIZE.x - 4, 18)
-	_status_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_status_row.position = Vector2(-10, -14)
 	_status_row.add_theme_constant_override("separation", 2)
 	_status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_row.visible = false
 	add_child(_status_row)
-
-
-func _make_track_arrow(glyph: String, col: Color) -> Label:
-	var lbl := Label.new()
-	lbl.text = glyph
-	lbl.custom_minimum_size = Vector2(22, 18)
-	lbl.size = Vector2(22, 18)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 14)
-	lbl.add_theme_color_override("font_color", col)
-	lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.04, 0.98))
-	lbl.add_theme_constant_override("outline_size", 4)
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.visible = false
-	return lbl
-
-
-func _make_action_dot(col: Color) -> Panel:
-	var p := Panel.new()
-	p.custom_minimum_size = Vector2(10, 10)
-	p.size = Vector2(10, 10)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = col
-	sb.border_color = Color(0.08, 0.06, 0.06)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(5)
-	p.add_theme_stylebox_override("panel", sb)
-	p.visible = false
-	return p
 
 
 func _make_badge(bg: Color, rim: Color, radius: int) -> Label:
@@ -382,16 +359,34 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 	_atk_dot.visible = can_atk_dot
 
 	# 열차 노선 화살표 갱신
+	if card_data.is_train():
+		if _last_track_axis != card_data.track_axis:
+			set_track_axis(card_data.track_axis)
+		else:
+			_sync_track_arrows()
+	else:
+		_sync_track_arrows()
+
+	_refresh_status_badges(current_turn)
+
+
+func set_track_axis(axis: String) -> void:
+	if card_data != null:
+		card_data.track_axis = axis
+	_last_track_axis = axis
+	_sync_track_arrows()
+
+
+func _sync_track_arrows() -> void:
+	if _track_arrow_up == null or card_data == null:
+		return
 	var is_train := card_data.is_train()
 	var is_horiz := is_train and card_data.track_axis == "horizontal"
 	var is_vert := is_train and not is_horiz
-	if _track_arrow_up != null:
-		_track_arrow_up.visible = is_vert
-		_track_arrow_down.visible = is_vert
-		_track_arrow_left.visible = is_horiz
-		_track_arrow_right.visible = is_horiz
-
-	_refresh_status_badges(current_turn)
+	_track_arrow_up.visible = is_vert
+	_track_arrow_down.visible = is_vert
+	_track_arrow_left.visible = is_horiz
+	_track_arrow_right.visible = is_horiz
 
 
 func _refresh_status_badges(current_turn: int) -> void:
@@ -403,52 +398,22 @@ func _refresh_status_badges(current_turn: int) -> void:
 	var badges: Array[Dictionary] = []
 	var thunder_turns: int = int(card_data.meta.get("thunder_dot_turns", 0))
 	if thunder_turns > 0:
-		badges.append({
-			"text": "⚡%d" % thunder_turns,
-			"bg": Color(0.28, 0.16, 0.48, 0.94),
-			"border": Color(1.0, 0.86, 0.30, 0.98),
-			"fg": Color(1.0, 0.94, 0.54),
-		})
+		badges.append({"kind": "thunder", "turns": thunder_turns})
 
+	var has_immobile := false
 	if current_turn > 0 and current_turn <= int(card_data.immobile_until_turn):
 		var left_turns: int = int(card_data.immobile_until_turn) - current_turn + 1
-		badges.append({
-			"text": "🔒%d" % left_turns,
-			"bg": Color(0.10, 0.30, 0.44, 0.94),
-			"border": Color(0.52, 0.92, 1.0, 0.98),
-			"fg": Color(0.84, 0.98, 1.0),
-		})
+		has_immobile = true
+		badges.append({"kind": "immobile", "turns": left_turns, "pop": not _had_immobile_badge})
+	_had_immobile_badge = has_immobile
 
-	if bool(card_data.meta.get("return", false)) or bool(card_data.meta.get("enemy_return", false)):
-		badges.append({
-			"text": "↩",
-			"bg": Color(0.12, 0.36, 0.22, 0.94),
-			"border": Color(0.46, 0.98, 0.62, 0.96),
-			"fg": Color(0.82, 1.0, 0.88),
-		})
+	if bool(card_data.meta.get("return", false)) or bool(card_data.meta.get("enemy_return", false)) or int(card_data.meta.get("return_for_owner", 0)) > 0:
+		badges.append({"kind": "return", "turns": 0})
 
 	_status_row.visible = not badges.is_empty()
 	for b in badges:
-		var pill := Label.new()
-		pill.text = str(b["text"])
-		pill.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		pill.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		pill.add_theme_font_size_override("font_size", 10)
-		pill.add_theme_color_override("font_color", b["fg"])
-		pill.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.04, 0.95))
-		pill.add_theme_constant_override("outline_size", 2)
-		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var psb := StyleBoxFlat.new()
-		psb.bg_color = b["bg"]
-		psb.border_color = b["border"]
-		psb.set_border_width_all(1)
-		psb.set_corner_radius_all(6)
-		psb.content_margin_left = 4
-		psb.content_margin_right = 4
-		psb.content_margin_top = 1
-		psb.content_margin_bottom = 1
-		pill.add_theme_stylebox_override("normal", psb)
-		_status_row.add_child(pill)
+		var emblem := StatusEmblem.new(str(b["kind"]), int(b["turns"]), bool(b.get("pop", false)))
+		_status_row.add_child(emblem)
 
 
 func set_coexist_badge(mode: String, is_flipped: bool) -> void:
@@ -459,15 +424,8 @@ func set_coexist_badge(mode: String, is_flipped: bool) -> void:
 		_back_peek.visible = false
 		return
 	_back_peek.visible = true
+	_coexist_ribbon.set_state(mode, is_flipped)
 	_coexist_ribbon.visible = true
-	var side_txt := "뒤" if is_flipped else "앞"
-	_coexist_ribbon.text = "수용 · %s" % side_txt
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.16, 0.58, 0.28, 0.96)
-	sb.border_color = Color(0.66, 1.0, 0.72)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(6)
-	_coexist_ribbon.add_theme_stylebox_override("normal", sb)
 
 
 func set_selected_lift(active: bool) -> void:
@@ -581,16 +539,17 @@ func play_destroy_anim() -> void:
 	queue_free()
 
 
-## 4-③ 공존 파트너 상시 미니 배지 갱신
+## 4-③ 공존 파트너 상시 미니 배지 갱신 (이모지 대신 24x24 PartnerCrest + 텍스트)
 func set_coexist_partner(partner: CardData, mode: String) -> void:
-	if _coexist_partner_lbl == null:
+	if _coexist_partner_box == null or _coexist_partner_lbl == null:
 		return
 	if partner == null or mode.is_empty():
-		_coexist_partner_lbl.visible = false
+		_coexist_partner_box.visible = false
 		return
-	var icon := "⚙" if partner.race == "rail_dwarf" else "🌿"
-	_coexist_partner_lbl.text = "%s %s (%d/%d)" % [icon, partner.name, partner.get_effective_atk(), partner.hp]
-	_coexist_partner_lbl.visible = true
+	if _coexist_partner_crest != null:
+		_coexist_partner_crest.set_race(partner.race)
+	_coexist_partner_lbl.text = "%s (%d/%d)" % [partner.name, partner.get_effective_atk(), partner.hp]
+	_coexist_partner_box.visible = true
 
 
 ## 도살 후 고기가 위에서 묵직하게 떨어지며 출렁이는 모션
@@ -640,3 +599,272 @@ func play_stat_buff_flash(stat: String, flash_col: Color = Color(1.0, 0.24, 0.24
 	tw.tween_interval(0.14)
 	tw.tween_property(badge, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(badge, "modulate", Color.WHITE, 0.16)
+
+
+# ============================================================
+# 셀프 드로잉 미니 엠블럼/화살표/크레스트/데칼/행동 보석 클래스
+# ============================================================
+
+class StatusEmblem extends Control:
+	var kind: String = "thunder"
+	var turns: int = 0
+	var _t: float = 0.0
+	var _pop: bool = false
+
+	func _init(p_kind: String, p_turns: int, p_pop: bool = false) -> void:
+		kind = p_kind
+		turns = p_turns
+		_pop = p_pop
+		custom_minimum_size = Vector2(38, 38)
+		size = Vector2(38, 38)
+		pivot_offset = Vector2(19, 19)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _ready() -> void:
+		if _pop and kind == "immobile":
+			scale = Vector2(1.35, 1.35)
+			var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(self, "scale", Vector2.ONE, 0.22)
+
+	func _process(delta: float) -> void:
+		_t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var c := Vector2(19, 19)
+		if kind == "thunder":
+			# 4레이어 번개 배지: 그림자 -> 보라 글로우 -> 금빛 지그재그 본체 -> 흰 코어 + 스파크 3개 + 깜빡임
+			var flick := 0.82 + 0.18 * sin(_t * 14.0)
+			draw_circle(c + Vector2(1.5, 2.5), 16.0, Color(0.05, 0.03, 0.08, 0.65))
+			draw_circle(c, 16.5, Color(0.56, 0.24, 0.96, 0.42 * flick))
+			draw_arc(c, 15.5, 0.0, TAU, 24, Color(0.84, 0.56, 1.0, 0.85 * flick), 2.0)
+			var bolt := PackedVector2Array([
+				c + Vector2(3, -13), c + Vector2(-6, -1), c + Vector2(1, -1),
+				c + Vector2(-4, 12), c + Vector2(8, -2), c + Vector2(1, -2),
+			])
+			draw_colored_polygon(bolt, Color(1.0, 0.86, 0.24, flick))
+			draw_polyline(bolt, Color(0.24, 0.12, 0.02, 0.9), 1.6, true)
+			var core := PackedVector2Array([
+				c + Vector2(2, -10), c + Vector2(-3.5, -1.5), c + Vector2(1.5, -1.5), c + Vector2(-2, 8)
+			])
+			draw_polyline(core, Color(1.0, 1.0, 0.94, 0.98 * flick), 2.0, true)
+			for i: int in 3:
+				var ang := _t * 3.2 + float(i) * (TAU / 3.0)
+				var sp := c + Vector2(cos(ang), sin(ang)) * 13.5
+				draw_circle(sp, 1.9, Color(1.0, 0.96, 0.62, 0.9 * flick))
+		elif kind == "immobile":
+			# 자물쇠 배지: 그림자 -> 청록 글로우 -> 고리(arc 2겹) + 몸통(3겹) + 열쇠구멍 + 체인 2개
+			draw_circle(c + Vector2(1.5, 2.5), 16.0, Color(0.03, 0.08, 0.12, 0.68))
+			draw_circle(c, 16.5, Color(0.18, 0.78, 0.96, 0.34))
+			# 체인 2개 (좌우)
+			for side: float in [-1.0, 1.0]:
+				var ch_p := c + Vector2(side * 12.5, 4.0)
+				draw_arc(ch_p, 4.0, 0.0, TAU, 10, Color(0.32, 0.46, 0.56, 0.92), 2.0)
+				draw_arc(ch_p + Vector2(side * 3.5, 3.0), 3.0, 0.0, TAU, 10, Color(0.68, 0.92, 1.0, 0.85), 1.4)
+			# 고리 (2겹 arc)
+			var shackle_c := c + Vector2(0, -4.5)
+			draw_arc(shackle_c, 7.5, PI, TAU, 14, Color(0.10, 0.24, 0.32, 0.95), 4.6)
+			draw_arc(shackle_c, 7.5, PI, TAU, 14, Color(0.68, 0.94, 1.0, 0.98), 2.4)
+			# 몸통 (3겹 rounded rect)
+			var body_r := Rect2(c + Vector2(-10.0, -3.0), Vector2(20.0, 15.0))
+			draw_rect(body_r.grow(1.5), Color(0.06, 0.16, 0.22, 0.96), true)
+			draw_rect(body_r, Color(0.18, 0.60, 0.76, 0.98), true)
+			draw_rect(Rect2(body_r.position + Vector2(2, 2), Vector2(body_r.size.x - 4, 4)), Color(0.76, 0.98, 1.0, 0.65), true)
+			draw_rect(body_r, Color(0.56, 0.94, 1.0, 0.95), false, 1.4)
+			# 열쇠구멍
+			draw_circle(c + Vector2(0, 3.0), 2.4, Color(0.05, 0.12, 0.18, 1.0))
+			draw_line(c + Vector2(0, 4.5), c + Vector2(0, 8.5), Color(0.05, 0.12, 0.18, 1.0), 2.2)
+		else:
+			# 귀환 배지: 1) 검정 그림자 2) 초록 글로우 원 3) 회전 잎사귀/고리 3겹 4) 나선 화살표 5) 반짝임 2개
+			draw_circle(c + Vector2(1.5, 2.5), 16.0, Color(0.02, 0.04, 0.03, 0.72))
+			draw_circle(c, 16.5, Color(0.22, 0.92, 0.50, 0.34))
+			draw_arc(c, 14.5, 0.0, TAU, 22, Color(0.14, 0.44, 0.24, 0.92), 3.6)
+			draw_arc(c, 13.5, _t * 1.6, _t * 1.6 + TAU * 0.75, 18, Color(0.42, 0.96, 0.62, 0.92), 2.2)
+			draw_arc(c, 10.5, -_t * 2.1, -_t * 2.1 + TAU * 0.65, 16, Color(0.78, 1.0, 0.86, 0.85), 1.6)
+			# 가운데 나선 귀환 화살표
+			var spiral := PackedVector2Array()
+			for i: int in 14:
+				var u := float(i) / 13.0
+				var ang := -PI * 0.6 + u * TAU * 0.82
+				var rad := lerpf(3.0, 8.0, u)
+				spiral.append(c + Vector2(cos(ang), sin(ang)) * rad)
+			draw_polyline(spiral, Color(0.88, 1.0, 0.92, 0.98), 2.2, true)
+			var tip: Vector2 = spiral[spiral.size() - 1]
+			var arr := PackedVector2Array([tip + Vector2(3, -3), tip + Vector2(-4, -2), tip + Vector2(1, 4)])
+			draw_colored_polygon(arr, Color(0.92, 1.0, 0.94, 1.0))
+			for k: int in 2:
+				var sa := _t * 2.5 + float(k) * PI
+				var sp := c + Vector2(cos(sa), sin(sa)) * 14.5
+				draw_circle(sp, 2.0, Color(0.94, 1.0, 0.88, 0.95))
+
+		# 오른쪽 아래 원형 턴 카운터 (font 12)
+		if turns > 0:
+			var badge_c := Vector2(30, 30)
+			draw_circle(badge_c + Vector2(1, 1), 8.5, Color(0.03, 0.03, 0.04, 0.85))
+			draw_circle(badge_c, 8.2, Color(0.10, 0.10, 0.14, 0.98))
+			var rim := Color(1.0, 0.86, 0.34) if kind == "thunder" else Color(0.54, 0.94, 1.0)
+			draw_arc(badge_c, 8.2, 0.0, TAU, 16, rim, 1.5)
+			var font := ThemeDB.fallback_font
+			if font != null:
+				draw_string(font, badge_c + Vector2(-4.0, 4.5), str(turns), HORIZONTAL_ALIGNMENT_CENTER, -1, 12, Color.WHITE)
+
+
+class TrackArrow extends Control:
+	var dir_name: String = "up"
+	var accent: Color = Color(1.0, 0.86, 0.36)
+	var _t: float = 0.0
+
+	func _init(p_dir: String, p_accent: Color) -> void:
+		dir_name = p_dir
+		accent = p_accent
+		var sz := Vector2(30, 22) if p_dir in ["up", "down"] else Vector2(22, 30)
+		custom_minimum_size = sz
+		size = sz
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	func _process(delta: float) -> void:
+		if visible:
+			_t += delta * 4.2
+			queue_redraw()
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var rot := 0.0
+		match dir_name:
+			"down": rot = PI
+			"left": rot = -PI * 0.5
+			"right": rot = PI * 0.5
+		var glint := 0.82 + 0.18 * sin(_t)
+		var xf := Transform2D(rot, c)
+		# 그림자 -> 기초 철판 -> 리벳 2개 -> 화살촉 폴리곤 -> 1px 스페큘러
+		var plate := PackedVector2Array([xf * Vector2(-12, 3), xf * Vector2(12, 3), xf * Vector2(10, 9), xf * Vector2(-10, 9)])
+		draw_colored_polygon(plate, Color(0.08, 0.08, 0.10, 0.92))
+		draw_polyline(plate, Color(0.28, 0.28, 0.34, 0.9), 1.2, true)
+		draw_circle(xf * Vector2(-7.5, 6), 1.6, Color(0.76, 0.80, 0.86, 0.95))
+		draw_circle(xf * Vector2(7.5, 6), 1.6, Color(0.76, 0.80, 0.86, 0.95))
+		var arrow_sh := PackedVector2Array([xf * Vector2(0, -10) + Vector2(1, 2), xf * Vector2(11, 4) + Vector2(1, 2), xf * Vector2(-11, 4) + Vector2(1, 2)])
+		draw_colored_polygon(arrow_sh, Color(0.04, 0.04, 0.05, 0.72))
+		var arrow := PackedVector2Array([xf * Vector2(0, -10), xf * Vector2(11, 4), xf * Vector2(-11, 4)])
+		draw_colored_polygon(arrow, Color(accent.r, accent.g, accent.b, glint))
+		draw_polyline(arrow, Color(0.14, 0.10, 0.06, 0.9), 1.3, true)
+		draw_line(xf * Vector2(0, -8.5), xf * Vector2(-7.5, 2.5), Color(1.0, 1.0, 0.94, 0.92 * glint), 1.0, true)
+
+
+class PartnerCrest extends Control:
+	var race: String = "treelord_elf"
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(24, 24)
+		size = Vector2(24, 24)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_race(p_race: String) -> void:
+		race = p_race
+		queue_redraw()
+
+	func _draw() -> void:
+		var c := Vector2(12, 12)
+		if race == "rail_dwarf":
+			draw_circle(c + Vector2(1, 1.5), 10.0, Color(0.05, 0.04, 0.03, 0.7))
+			for i: int in 8:
+				var ang := float(i) * TAU / 8.0
+				draw_line(c + Vector2(cos(ang), sin(ang)) * 5.0, c + Vector2(cos(ang), sin(ang)) * 10.2, Color(0.92, 0.72, 0.28, 0.98), 3.0)
+			draw_circle(c, 7.2, Color(0.86, 0.66, 0.26, 0.98))
+			draw_arc(c, 7.2, 0.0, TAU, 16, Color(1.0, 0.94, 0.68, 0.9), 1.2)
+			draw_circle(c, 2.8, Color(0.16, 0.12, 0.08, 1.0))
+			draw_circle(c + Vector2(-4.5, -2.0), 1.1, Color(1.0, 0.98, 0.85, 0.95))
+			draw_circle(c + Vector2(4.5, 2.0), 1.1, Color(1.0, 0.98, 0.85, 0.95))
+		else:
+			draw_circle(c + Vector2(1, 1.5), 9.5, Color(0.04, 0.10, 0.05, 0.7))
+			draw_circle(c, 9.5, Color(0.24, 0.88, 0.48, 0.28))
+			for s: float in [-1.0, 1.0]:
+				var lf := PackedVector2Array([c + Vector2(0, 5), c + Vector2(s * 8, -2), c + Vector2(s * 4, -7), c + Vector2(0, -1)])
+				draw_colored_polygon(lf, Color(0.32, 0.84, 0.42, 0.96))
+			var top_lf := PackedVector2Array([c + Vector2(0, 4), c + Vector2(-4, -5), c + Vector2(0, -10), c + Vector2(4, -5)])
+			draw_colored_polygon(top_lf, Color(0.56, 0.98, 0.62, 0.98))
+			draw_line(c + Vector2(0, 8), c + Vector2(0, -7), Color(0.88, 1.0, 0.84, 0.95), 1.4)
+
+
+class CoexistDecal extends Control:
+	var mode: String = ""
+	var is_flipped: bool = false
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(80, 24)
+		size = Vector2(80, 24)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	func set_state(p_mode: String, p_flipped: bool) -> void:
+		mode = p_mode
+		is_flipped = p_flipped
+		queue_redraw()
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, Vector2(80, 24))
+		draw_rect(Rect2(Vector2(1.5, 2.0), r.size), Color(0.03, 0.04, 0.03, 0.65), true)
+		var bg := Color(0.12, 0.22, 0.18, 0.95) if is_flipped else Color(0.16, 0.42, 0.24, 0.96)
+		var rim := Color(0.52, 0.60, 0.66, 0.95) if is_flipped else Color(0.98, 0.86, 0.42, 0.98)
+		draw_rect(r, bg, true)
+		draw_rect(r, rim, false, 1.8)
+		draw_line(Vector2(2, 2), Vector2(78, 2), Color(1.0, 1.0, 1.0, 0.25), 1.0)
+		# 좌측 나무/기차 공존 미니 아이콘
+		var ic := Vector2(14, 12)
+		if mode == "train" or mode == "ride":
+			draw_rect(Rect2(ic + Vector2(-7, -5), Vector2(14, 9)), Color(0.86, 0.68, 0.28, 0.98), true)
+			draw_circle(ic + Vector2(-4, 5), 2.3, Color(0.68, 0.88, 0.96))
+			draw_circle(ic + Vector2(4, 5), 2.3, Color(0.68, 0.88, 0.96))
+		else:
+			var crown := PackedVector2Array([ic + Vector2(0, -8), ic + Vector2(7, 2), ic + Vector2(-7, 2)])
+			draw_colored_polygon(crown, Color(0.36, 0.94, 0.54, 0.98))
+			draw_rect(Rect2(ic + Vector2(-2, 2), Vector2(4, 5)), Color(0.52, 0.34, 0.20), true)
+		# 우측 앞/뒤 패널 (앞=밝은 테두리+화살, 뒤=어두운 카드 뒷면 무늬)
+		var card_r := Rect2(Vector2(56, 4), Vector2(18, 16))
+		if is_flipped:
+			draw_rect(card_r, Color(0.18, 0.14, 0.24, 0.98), true)
+			draw_rect(card_r, Color(0.62, 0.56, 0.72, 0.9), false, 1.2)
+			draw_line(card_r.position + Vector2(3, 3), card_r.end - Vector2(3, 3), Color(0.54, 0.46, 0.68), 1.2)
+			draw_line(Vector2(card_r.end.x - 3, card_r.position.y + 3), Vector2(card_r.position.x + 3, card_r.end.y - 3), Color(0.54, 0.46, 0.68), 1.2)
+		else:
+			draw_rect(card_r, Color(0.24, 0.52, 0.34, 0.98), true)
+			draw_rect(card_r, Color(1.0, 0.92, 0.48, 0.98), false, 1.5)
+			var up_arr := PackedVector2Array([Vector2(65, 6), Vector2(70, 12), Vector2(60, 12)])
+			draw_colored_polygon(up_arr, Color(1.0, 0.96, 0.68))
+		var font := ThemeDB.fallback_font
+		if font != null:
+			draw_string(font, Vector2(28, 16), "뒤" if is_flipped else "앞", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+
+
+class ActionPip extends Control:
+	var kind: String = "move"
+	var _t: float = 0.0
+
+	func _init(p_kind: String) -> void:
+		kind = p_kind
+		custom_minimum_size = Vector2(16, 16)
+		size = Vector2(16, 16)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	func _process(delta: float) -> void:
+		if visible:
+			_t += delta * 4.5
+			modulate.a = clampf(0.95 + 0.25 * sin(_t), 0.8, 1.0)
+			queue_redraw()
+
+	func _draw() -> void:
+		var c := Vector2(8, 8)
+		var pulse := 0.8 + 0.4 * (0.5 + 0.5 * sin(_t))
+		var base := Color(0.24, 0.92, 0.48) if kind == "move" else Color(1.0, 0.46, 0.22)
+		var dark := Color(0.08, 0.34, 0.16) if kind == "move" else Color(0.42, 0.14, 0.06)
+		var light := Color(0.76, 1.0, 0.84) if kind == "move" else Color(1.0, 0.84, 0.60)
+		draw_circle(c + Vector2(0.8, 1.2), 6.8, Color(0.03, 0.03, 0.04, 0.72))
+		draw_circle(c, 7.2, Color(base.r, base.g, base.b, 0.30 * minf(1.2, pulse)))
+		var gem := PackedVector2Array([c + Vector2(0, -6.5), c + Vector2(6.5, 0), c + Vector2(0, 6.5), c + Vector2(-6.5, 0)])
+		draw_colored_polygon(gem, dark)
+		var inner := PackedVector2Array([c + Vector2(0, -5.0), c + Vector2(5.0, 0), c + Vector2(0, 5.0), c + Vector2(-5.0, 0)])
+		draw_colored_polygon(inner, base)
+		var facet := PackedVector2Array([c + Vector2(0, -5.0), c + Vector2(5.0, 0), c])
+		draw_colored_polygon(facet, light)
+		draw_circle(c + Vector2(-1.6, -2.0), 1.4, Color(1.0, 1.0, 1.0, 0.95))

@@ -138,7 +138,7 @@ func execute_active(
 			card.track_axis = "horizontal" if card.track_axis == "vertical" else "vertical"
 			# 선로 전환: 턴당 1회, 이동기회 소모 없음
 			events.append(GameEvent.make(GameEvent.Type.BUFF, {
-				"card": card, "stat": "track", "amount": 1, "r": r, "c": c,
+				"card": card, "stat": "track", "amount": 1, "r": r, "c": c, "axis": card.track_axis,
 			}))
 			return {"handled": true, "events": events}
 
@@ -154,10 +154,12 @@ func execute_active(
 			var dc: int = signi(t1.y - c)
 			var dist: int = absi(t1.x - r) + absi(t1.y - c)
 
+			var eff_speed: int = engine.get_effective_speed(card, r, c)
 			engine.clear_slot(r, c, card)
 			engine.set_card_at(t1.x, t1.y, card)
 			events.append(GameEvent.make(GameEvent.Type.MOVE, {
 				"card": card, "from_r": r, "from_c": c, "to_r": t1.x, "to_c": t1.y,
+				"fx_tag": "nonstop_ram", "axis": card.track_axis, "speed": eff_speed,
 			}))
 
 			var debris_count: int = 0
@@ -218,7 +220,7 @@ func execute_active(
 			engine.set_card_at(r, c, train_rev)
 			engine._grant_basic_actions(train_rev)
 			events.append(GameEvent.make(GameEvent.Type.SUMMON, {
-				"player": card.owner, "card": train_rev, "r": r, "c": c,
+				"player": card.owner, "card": train_rev, "r": r, "c": c, "fx_tag": "rail_revive",
 			}))
 			return {"handled": true, "events": events}
 
@@ -284,11 +286,14 @@ func execute_spell(
 					"attacker": train, "defender": enemy,
 					"from_r": target_r, "from_c": target_c, "to_r": second_r, "to_c": second_c,
 					"is_effect_damage": false,
+					"attack_style": "train",
+					"damage_source": "head_on_collision",
+					"fx_tag": "head_on_collision",
 				}))
-				events.append_array(engine._apply_damage(enemy, dmg_to_enemy, second_r, second_c, false, train, true))
+				events.append_array(engine._apply_damage(enemy, dmg_to_enemy, second_r, second_c, false, train, true, "head_on_collision"))
 				var t_pos := engine.find_card_on_board(train.id)
 				if not t_pos.is_empty() and recoil > 0:
-					events.append_array(engine._apply_damage(train, recoil, int(t_pos["r"]), int(t_pos["c"]), false, enemy, false))
+					events.append_array(engine._apply_damage(train, recoil, int(t_pos["r"]), int(t_pos["c"]), false, enemy, false, "rail_recoil"))
 			return {"handled": true, "events": events}
 
 		"demolish_building":

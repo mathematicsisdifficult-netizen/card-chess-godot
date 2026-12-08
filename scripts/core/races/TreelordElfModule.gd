@@ -183,7 +183,7 @@ func execute_active(
 			spirit.attack_chances = 0
 			spirit.meta["summon_move_lock_turn"] = engine.turn_number
 			engine.set_card_at(t1.x, t1.y, spirit)
-			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": card.owner, "card": spirit, "r": t1.x, "c": t1.y, "emerald_wave": true}))
+			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": card.owner, "card": spirit, "r": t1.x, "c": t1.y, "fx_tag": "wind_spirit_summon"}))
 			return {"handled": true, "events": events}
 
 		"priest_plant_seed":
@@ -194,7 +194,7 @@ func execute_active(
 			card.attack_chances -= 1
 			var tree := CardData.create_plain_tree(engine._alloc_id(), card.owner, 1)
 			engine.set_card_at(t1.x, t1.y, tree)
-			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": card.owner, "card": tree, "r": t1.x, "c": t1.y, "emerald_wave": true}))
+			events.append(GameEvent.make(GameEvent.Type.SUMMON, {"player": card.owner, "card": tree, "r": t1.x, "c": t1.y, "fx_tag": "seed_plant"}))
 			return {"handled": true, "events": events}
 
 		"priest_sun_pulse":
@@ -220,12 +220,12 @@ func execute_active(
 					if engine.get_building_at(nr, nc) != t and engine.get_unit_at(nr, nc) != t:
 						continue
 					if t.owner != card.owner:
-						events.append_array(engine._apply_damage(t, dmg_val, nr, nc, true, card, false))
+						events.append_array(engine._apply_damage(t, dmg_val, nr, nc, true, card, false, "sun_pulse"))
 					elif t.hp < t.max_hp:
 						var before_hp := t.hp
 						t.hp = mini(t.max_hp, t.hp + heal_val)
 						events.append(GameEvent.make(GameEvent.Type.HEAL, {
-							"card": t, "amount": t.hp - before_hp, "r": nr, "c": nc, "hp_after": t.hp, "emerald_wave": true,
+							"card": t, "amount": t.hp - before_hp, "r": nr, "c": nc, "hp_after": t.hp, "fx_tag": "sun_heal",
 						}))
 			return {"handled": true, "events": events}
 
@@ -240,7 +240,7 @@ func execute_active(
 			u.meta["momentum_bonus"] = maxi(int(u.meta.get("momentum_bonus", 0)), val)
 			u.meta["momentum_bonus_turn"] = engine.turn_number
 			u.meta.erase("momentum_bonus_used_turn")
-			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": u, "stat": "momentum", "amount": val, "r": t1.x, "c": t1.y, "emerald_wave": true}))
+			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": u, "stat": "momentum", "amount": val, "r": t1.x, "c": t1.y}))
 			return {"handled": true, "events": events}
 
 		"temple_enemy_return_grant":
@@ -251,7 +251,7 @@ func execute_active(
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
 			target.meta["return_for_owner"] = card.owner
-			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": target, "stat": "enemy_return", "amount": 1, "r": t1.x, "c": t1.y, "emerald_wave": true}))
+			events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": target, "stat": "enemy_return", "amount": 1, "r": t1.x, "c": t1.y}))
 			return {"handled": true, "events": events}
 
 		"spirit_sacrifice":
@@ -282,16 +282,19 @@ func execute_active(
 			card.active_used_this_turn = true
 			card.move_chances -= 1
 			card.attack_chances -= 1
+			var first_ent := true
 			for tr in GameEngine.ROWS:
 				for tc in GameEngine.COLS:
 					var b := engine.get_building_at(tr, tc)
 					if b != null and b.owner == card.owner and b.is_tree() and int(b.meta.get("tree_stage", 1)) >= 3 and engine.get_unit_at(tr, tc) == null:
 						var ent := CardData.create_ent(engine._alloc_id(), card.owner, b)
 						var summoner_owner: int = card.owner
+						var trigger_wave: bool = first_ent
+						first_ent = false
 						var ent_fn := func(eng: GameEngine, er: int, ec: int) -> Array[GameEvent]:
 							eng._grant_basic_actions(ent)
 							eng.set_card_at(er, ec, ent)
-							return [GameEvent.make(GameEvent.Type.SUMMON, {"player": summoner_owner, "card": ent, "r": er, "c": ec, "emerald_wave": true})]
+							return [GameEvent.make(GameEvent.Type.SUMMON, {"player": summoner_owner, "card": ent, "r": er, "c": ec, "emerald_wave": trigger_wave})]
 						events.append_array(engine.execute_tribute_summon(b, tr, tc, summoner_owner, ent_fn, [], "", "ent_summon"))
 			return {"handled": true, "events": events}
 
@@ -323,10 +326,10 @@ func execute_spell(
 							var before_hp := u.hp
 							u.hp = mini(u.max_hp, u.hp + heal_val)
 							events.append(GameEvent.make(GameEvent.Type.HEAL, {
-								"card": u, "amount": u.hp - before_hp, "r": tr, "c": tc, "hp_after": u.hp, "emerald_wave": true,
+								"card": u, "amount": u.hp - before_hp, "r": tr, "c": tc, "hp_after": u.hp, "fx_tag": "sun_heal",
 							}))
 					else:
-						events.append_array(engine._apply_damage(u, dmg_val, tr, tc, true, null, false))
+						events.append_array(engine._apply_damage(u, dmg_val, tr, tc, true, null, false, "solar_wind"))
 			return {"handled": true, "events": events}
 
 	return {"handled": false}
@@ -354,7 +357,7 @@ func collect_tribute_summon_candidates(
 			"execute": func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
 				var tree := CardData.create_plain_tree(eng._alloc_id(), atk_owner, 1)
 				eng.set_card_at(tr, tc, tree)
-				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": atk_owner, "card": tree, "r": tr, "c": tc})],
+				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": atk_owner, "card": tree, "r": tr, "c": tc, "fx_tag": "return_tree"})],
 		})
 
 	# 2) 귀환(return) 또는 숲의 사원 패시브(모든 아군 유닛 귀환): 파괴된 자신을 제물로 씨앗 나무 소환
@@ -373,7 +376,7 @@ func collect_tribute_summon_candidates(
 			"execute": func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
 				var tree := CardData.create_plain_tree(eng._alloc_id(), t_owner, 1)
 				eng.set_card_at(tr, tc, tree)
-				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": t_owner, "card": tree, "r": tr, "c": tc})],
+				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": t_owner, "card": tree, "r": tr, "c": tc, "fx_tag": "return_tree"})],
 		})
 
 	# 3) 숲의 사원 액티브(적 카드에 부여된 귀환): 파괴된 자리가 비어 있으면 시전자 소유 씨앗 나무 소환
@@ -388,5 +391,5 @@ func collect_tribute_summon_candidates(
 			"execute": func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
 				var tree := CardData.create_plain_tree(eng._alloc_id(), return_for, 1)
 				eng.set_card_at(tr, tc, tree)
-				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": return_for, "card": tree, "r": tr, "c": tc})],
+				return [GameEvent.make(GameEvent.Type.SUMMON, {"player": return_for, "card": tree, "r": tr, "c": tc, "fx_tag": "return_tree"})],
 		})

@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://bgo6405dw7w0d"
+path="res://.godot/imported/dwarf_factory_bgm_8s_loop.wav-6703fb575368618816e041c4dd51e20f.sample"
+
+[deps]
+
+source_file="res://게임 브금/dwarf_factory_bgm_8s_loop.wav"
+dest_files=["res://.godot/imported/dwarf_factory_bgm_8s_loop.wav-6703fb575368618816e041c4dd51e20f.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

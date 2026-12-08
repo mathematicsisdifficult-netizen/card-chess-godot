@@ -37,6 +37,15 @@ const SFX_PATHS := {
 	"card_place": "res://assets/sfx/card_place.wav",
 	"sword_clash": "res://assets/sfx/sword_clash.wav",
 	"magic_whoosh": "res://assets/sfx/magic_whoosh.wav",
+	"sun_laser": "res://assets/sfx/sun_laser.wav",
+	"thunder_crack": "res://assets/sfx/thunder_crack.wav",
+	"lock_clank": "res://assets/sfx/lock_clank.wav",
+	"return_chime": "res://assets/sfx/return_chime.wav",
+	"rail_click": "res://assets/sfx/rail_click.wav",
+	"shield_clang": "res://assets/sfx/shield_clang.wav",
+	"buff_chime": "res://assets/sfx/buff_chime.wav",
+	"arrow_whoosh": "res://assets/sfx/arrow_whoosh.wav",
+	"rail_rumble": "res://assets/sfx/rail_rumble.wav",
 }
 
 var is_muted: bool = false
@@ -205,6 +214,24 @@ func _ensure_procedural_sfx() -> void:
 		_streams["sword_clash"] = _synth_sword_clash()
 	if not _streams.has("magic_whoosh"):
 		_streams["magic_whoosh"] = _synth_magic_whoosh()
+	if not _streams.has("sun_laser"):
+		_streams["sun_laser"] = _synth_sun_laser()
+	if not _streams.has("thunder_crack"):
+		_streams["thunder_crack"] = _synth_thunder_crack()
+	if not _streams.has("lock_clank"):
+		_streams["lock_clank"] = _synth_lock_clank()
+	if not _streams.has("return_chime"):
+		_streams["return_chime"] = _synth_return_chime()
+	if not _streams.has("rail_click"):
+		_streams["rail_click"] = _synth_rail_click()
+	if not _streams.has("shield_clang"):
+		_streams["shield_clang"] = _synth_shield_clang()
+	if not _streams.has("buff_chime"):
+		_streams["buff_chime"] = _synth_buff_chime()
+	if not _streams.has("arrow_whoosh"):
+		_streams["arrow_whoosh"] = _synth_arrow_whoosh()
+	if not _streams.has("rail_rumble"):
+		_streams["rail_rumble"] = _synth_rail_rumble()
 
 
 func _make_wav(samples: PackedFloat32Array, mix_rate: int = 22050) -> AudioStreamWAV:
@@ -368,4 +395,134 @@ func _synth_magic_whoosh() -> AudioStreamWAV:
 		var sweep := sin(TAU * lerpf(320.0, 960.0, t / 0.24) * t) * 0.40
 		var air := randf_range(-0.45, 0.45) * 0.55
 		out[i] = clampf((sweep + air) * env * 0.78, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_sun_laser() -> AudioStreamWAV:
+	# 태양 광선 3단계 레이저음: 짧은 차지(0.08초) → 고에너지 광선 발사 + 임팩트 (0.44초)
+	var sr := 22050
+	var n := int(sr * 0.44)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		if t < 0.08:
+			var k := t / 0.08
+			var freq := lerpf(420.0, 1180.0, k * k)
+			out[i] = clampf(sin(TAU * freq * t) * (0.25 + 0.55 * k), -1.0, 1.0)
+		else:
+			var bt := t - 0.08
+			var env := exp(-bt * 6.5)
+			var beam := sin(TAU * 980.0 * t) * 0.36 + sin(TAU * 1470.0 * t) * 0.28 + sin(TAU * 240.0 * t) * 0.26
+			var fizz := randf_range(-0.22, 0.22) * exp(-bt * 9.0)
+			out[i] = clampf((beam * env + fizz) * 0.85, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_thunder_crack() -> AudioStreamWAV:
+	var sr := 22050
+	var n := int(sr * 0.30)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var snap := randf_range(-1.0, 1.0) * exp(-t * 28.0) * 0.8
+		var rumble := sin(TAU * lerpf(180.0, 55.0, t / 0.30) * t) * exp(-t * 8.0) * 0.6
+		out[i] = clampf(snap + rumble, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_lock_clank() -> AudioStreamWAV:
+	var sr := 22050
+	var n := int(sr * 0.22)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var env := exp(-t * 22.0)
+		var bolt := sin(TAU * 680.0 * t) * 0.45 + sin(TAU * 1340.0 * t) * 0.35 + sin(TAU * 2120.0 * t) * 0.25
+		var click := randf_range(-0.4, 0.4) * exp(-t * 55.0)
+		out[i] = clampf((bolt * env + click) * 0.85, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_return_chime() -> AudioStreamWAV:
+	var sr := 22050
+	var n := int(sr * 0.32)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var env := exp(-t * 9.0)
+		var note := sin(TAU * 587.33 * t) * 0.45 + sin(TAU * 880.0 * t) * 0.35 + sin(TAU * 1174.66 * t) * 0.22
+		out[i] = clampf(note * env * 0.78, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_rail_click() -> AudioStreamWAV:
+	var sr := 22050
+	var n := int(sr * 0.16)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var p1 := exp(-t * 48.0)
+		var p2 := exp(-maxf(0.0, t - 0.06) * 48.0) if t >= 0.06 else 0.0
+		var metal := sin(TAU * 1120.0 * t) * 0.5 + randf_range(-0.35, 0.35)
+		out[i] = clampf(metal * (p1 + p2 * 0.8) * 0.75, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_shield_clang() -> AudioStreamWAV:
+	var sr := 22050
+	var n := int(sr * 0.26)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var env := exp(-t * 14.0)
+		var ring := sin(TAU * 820.0 * t) * 0.42 + sin(TAU * 1245.0 * t) * 0.36 + sin(TAU * 1980.0 * t) * 0.24
+		out[i] = clampf(ring * env * 0.85, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_buff_chime() -> AudioStreamWAV:
+	var sr := 22050
+	var n := int(sr * 0.30)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var env := exp(-t * 8.5)
+		var freq := 523.25 if t < 0.09 else (659.25 if t < 0.18 else 783.99)
+		var tone := sin(TAU * freq * t) * 0.52 + sin(TAU * freq * 2.0 * t) * 0.24
+		out[i] = clampf(tone * env * 0.78, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_arrow_whoosh() -> AudioStreamWAV:
+	var sr := 22050
+	var n := int(sr * 0.18)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var env := sin(clampf(t / 0.18, 0.0, 1.0) * PI) * exp(-t * 6.0)
+		var twang := sin(TAU * lerpf(560.0, 220.0, t / 0.18) * t) * 0.42
+		var wind := randf_range(-0.45, 0.45) * 0.65
+		out[i] = clampf((twang + wind) * env * 0.85, -1.0, 1.0)
+	return _make_wav(out, sr)
+
+
+func _synth_rail_rumble() -> AudioStreamWAV:
+	var sr := 22050
+	var n := int(sr * 0.34)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(sr)
+		var env := exp(-t * 5.2)
+		var chug := sin(TAU * 95.0 * t) * 0.50 + sin(TAU * 145.0 * t) * 0.30
+		var clatter := randf_range(-0.35, 0.35) * (0.4 + 0.6 * absf(sin(TAU * 16.0 * t)))
+		out[i] = clampf((chug + clatter) * env * 0.85, -1.0, 1.0)
 	return _make_wav(out, sr)

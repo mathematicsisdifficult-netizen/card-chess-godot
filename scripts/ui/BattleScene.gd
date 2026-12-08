@@ -520,9 +520,12 @@ func _build_right_controls() -> void:
 	util_row.add_child(_mute_btn)
 
 	var gear_btn := Button.new()
-	gear_btn.text = "⚙"
+	gear_btn.text = ""
 	gear_btn.tooltip_text = "환경 설정"
 	gear_btn.custom_minimum_size = Vector2(36, 34)
+	var gear_decal := SettingsGearDecal.new()
+	gear_decal.position = Vector2(6, 5)
+	gear_btn.add_child(gear_decal)
 	gear_btn.pressed.connect(func() -> void:
 		if _settings_modal != null:
 			_settings_modal.open_modal()
@@ -787,6 +790,7 @@ func _apply_profile_settings() -> void:
 	var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
 	ps.ensure_loaded()
 	_speed_mult = ps.anim_speed
+	FloatingText.speed_scale = _speed_mult
 	if vfx_mgr != null:
 		vfx_mgr.set_speed_scale(_speed_mult)
 		vfx_mgr.set_shake_scale(ps.shake_scale)
@@ -801,6 +805,7 @@ func _apply_profile_settings() -> void:
 func _on_speed_toggled() -> void:
 	_speed_mult = 1.5 if _speed_mult < 1.25 else (2.0 if _speed_mult < 1.75 else 1.0)
 	_speed_btn.text = "속도 %.1fx" % _speed_mult
+	FloatingText.speed_scale = _speed_mult
 	if vfx_mgr != null:
 		vfx_mgr.set_speed_scale(_speed_mult)
 	var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
@@ -949,29 +954,54 @@ func _handle_event(ev: GameEvent) -> void:
 			var c: int = ev.payload["c"]
 			var is_meat_drop: bool = bool(ev.payload.get("is_meat", false))
 			var from_summon_magic: bool = bool(ev.payload.get("from_summon_magic", false))
+			var fx_tag: String = str(ev.payload.get("fx_tag", ""))
 			if _match_mode == "ai" and p == 2 and (card.collectible or from_summon_magic) and not is_meat_drop:
 				await _show_opponent_card_reveal(card, "상대 소환")
 			_hand_view_for(p).remove_card_by_id(card.id)
 			var tok := _spawn_token(card, Vector2i(r, c))
 			var tile_center: Vector2 = _tiles[r][c].get_center_global()
-			if bool(ev.payload.get("emerald_wave", false)):
-				_trigger_emerald_wave()
-			if is_meat_drop:
-				# 도살: 고기가 위에서 묵직하게 떨어지고 고기와 보드 모두 출렁임
-				sound_mgr.play_sfx("attack_hit", 0.04, 1.0)
-				vfx_mgr.spawn_summon_ring(tile_center, Color(0.86, 0.14, 0.14))
-				vfx_mgr.shake_control(_board_frame, 9.5, _dur(0.24))
-				await tok.play_drop_bounce()
+			if fx_tag == "wind_spirit_summon":
+				sound_mgr.play_sfx("emerald_chime", 0.04, 0.5)
+				sound_mgr.play_sfx("magic_whoosh", 0.04, -3.0)
+				tok.play_summon_anim()
+				await vfx_mgr.play_wind_spirit_summon(tile_center)
+			elif fx_tag == "seed_plant":
+				sound_mgr.play_sfx("card_place", 0.04, 1.0)
+				sound_mgr.play_sfx("heal", 0.04, -4.0)
+				tok.play_summon_anim()
+				await vfx_mgr.play_seed_plant(tile_center)
+			elif fx_tag == "greening_seed":
+				sound_mgr.play_sfx("card_place", 0.04, -2.0)
+				tok.play_summon_anim()
+				await vfx_mgr.play_seed_plant(tile_center, 0.18)
+			elif fx_tag == "return_tree":
+				sound_mgr.play_sfx("return_chime", 0.04, 0.5)
+				tok.play_summon_anim()
+				await vfx_mgr.play_return_tree(tile_center)
+			elif fx_tag == "rail_revive":
+				sound_mgr.play_sfx("gear_winch", 0.04, 1.0)
+				sound_mgr.play_sfx("rail_click", 0.04, 0.5)
+				tok.play_summon_anim()
+				await vfx_mgr.play_rail_revive(tile_center)
 			else:
-				sound_mgr.play_sfx("card_summon", 0.06)
-				sound_mgr.play_sfx("card_place", 0.05, -2.0)
-				vfx_mgr.spawn_summon_ring(tile_center, card.get_race_color().lightened(0.2))
-				vfx_mgr.spawn_landing_dust(tile_center)
-				vfx_mgr.shake_control(_board_frame, 5.5, _dur(0.16))
-				await tok.play_summon_anim()
+				if bool(ev.payload.get("emerald_wave", false)):
+					_trigger_emerald_wave()
+				if is_meat_drop:
+					# 도살: 고기가 위에서 묵직하게 떨어지고 고기와 보드 모두 출렁임
+					sound_mgr.play_sfx("attack_hit", 0.04, 1.0)
+					vfx_mgr.spawn_summon_ring(tile_center, Color(0.86, 0.14, 0.14), card.race)
+					vfx_mgr.shake_control(_board_frame, 9.5, _dur(0.24))
+					await tok.play_drop_bounce()
+				else:
+					sound_mgr.play_sfx("card_summon", 0.06)
+					sound_mgr.play_sfx("card_place", 0.05, -2.0)
+					vfx_mgr.spawn_summon_ring(tile_center, card.get_race_color().lightened(0.2), card.race)
+					vfx_mgr.spawn_landing_dust(tile_center)
+					vfx_mgr.shake_control(_board_frame, 5.5, _dur(0.16))
+					await tok.play_summon_anim()
 			if _match_mode == "ai" and p == 2:
 				await get_tree().create_timer(_dur(0.14)).timeout
-			_push_history("✦", "[%s] %s 소환 (%d,%d)" % ["P1" if p == 1 else "P2", card.name, r + 1, c + 1], card.get_race_color())
+			_push_history("summon", "[%s] %s 소환 (%d,%d)" % ["P1" if p == 1 else "P2", card.name, r + 1, c + 1], card.get_race_color())
 
 		GameEvent.Type.SPELL_CAST:
 			var p: int = ev.payload["player"]
@@ -997,39 +1027,66 @@ func _handle_event(ev: GameEvent) -> void:
 				FloatingText.spawn(_vfx_layer, target_pos + Vector2(0, -26), "갈고리 처형!", Color(0.98, 0.22, 0.22), 24)
 				vfx_mgr.shake_control(_board_frame, 10.0, _dur(0.24))
 				await vfx_mgr.play_hook_execute(from_pos, target_pos, victim_tok, sound_mgr)
-				_push_history("⛓", "%s → 갈고리 처형 (%d,%d)" % [card.name, tr + 1, tc + 1], Color(0.92, 0.16, 0.16))
+				_push_history("hook", "%s → 갈고리 처형 (%d,%d)" % [card.name, tr + 1, tc + 1], Color(0.92, 0.16, 0.16))
 			elif fx_tag == "sun_temple_beam":
 				var axis: String = str(ev.payload.get("axis", "row"))
 				var idx: int = int(ev.payload.get("index", 0))
 				var line_lbl := "%d행" % (idx + 1) if axis == "row" else "%d열" % (idx + 1)
 				var start_pos: Vector2 = _tiles[idx][0].get_center_global() if axis == "row" else _tiles[0][idx].get_center_global()
 				var end_pos: Vector2 = _tiles[idx][GameEngine.COLS - 1].get_center_global() if axis == "row" else _tiles[GameEngine.ROWS - 1][idx].get_center_global()
-				sound_mgr.play_sfx("magic_cast", 0.04)
-				_trigger_emerald_wave()
+				sound_mgr.play_sfx("sun_laser", 0.04, 1.0)
 				FloatingText.spawn(_vfx_layer, (start_pos + end_pos) * 0.5 + Vector2(0, -18), "☀ 광선 (%s)" % line_lbl, Color(1.0, 0.90, 0.42), 24)
-				await vfx_mgr.play_projectile(start_pos, end_pos, Color(1.0, 0.88, 0.36), _dur(0.28))
-				_push_history("☀", "[%s] 태양 사원 광선: %s" % ["P1" if p == 1 else "P2", line_lbl], Color(1.0, 0.86, 0.36))
+				vfx_mgr.shake_control(_board_frame, 6.0, _dur(0.20))
+				await vfx_mgr.play_sun_beam(start_pos, end_pos)
+				_push_history("sun", "[%s] 태양 사원 광선: %s" % ["P1" if p == 1 else "P2", line_lbl], Color(1.0, 0.86, 0.36))
 			elif fx_tag == "sun_pulse":
 				sound_mgr.play_sfx("magic_cast", 0.05)
-				_trigger_emerald_wave()
-				vfx_mgr.spawn_summon_ring(target_pos, Color(1.0, 0.86, 0.38))
-				for d in GameEngine.DIR_4:
-					var nr: int = tr + d.x
-					var nc: int = tc + d.y
-					if engine.in_bounds(nr, nc):
-						vfx_mgr.spawn_summon_ring(_tiles[nr][nc].get_center_global(), Color(1.0, 0.90, 0.44))
+				var arm_len: float = float(_tiles[0][1].get_center_global().distance_to(_tiles[0][0].get_center_global())) if GameEngine.COLS > 1 else 110.0
 				FloatingText.spawn(_vfx_layer, target_pos + Vector2(0, -24), "☀ 태양 펄스!", Color(1.0, 0.90, 0.44), 22)
-				await get_tree().create_timer(_dur(0.24)).timeout
-				_push_history("☀", "[%s] %s: 태양 펄스 (상하좌우 4방)" % ["P1" if p == 1 else "P2", card.name], Color(1.0, 0.84, 0.36))
+				await vfx_mgr.play_sun_pulse(target_pos, arm_len)
+				_push_history("sun", "[%s] %s: 태양 펄스 (상하좌우 4방)" % ["P1" if p == 1 else "P2", card.name], Color(1.0, 0.84, 0.36))
 			elif fx_tag == "spirit_sacrifice":
 				var fr: int = int(ev.payload.get("from_r", tr))
 				var fc: int = int(ev.payload.get("from_c", tc))
 				var from_pos: Vector2 = _tiles[fr][fc].get_center_global()
-				sound_mgr.play_sfx("magic_cast", 0.05)
-				_trigger_emerald_wave()
+				sound_mgr.play_sfx("lock_clank", 0.04, 0.5)
+				sound_mgr.play_sfx("magic_whoosh", 0.05, -2.0)
 				FloatingText.spawn(_vfx_layer, from_pos + Vector2(0, -24), "바람 정령 희생!", Color(0.56, 0.98, 0.82), 22)
-				await vfx_mgr.play_projectile(from_pos, target_pos, Color(0.44, 0.98, 0.78), _dur(0.24))
-				_push_history("💨", "[%s] 바람 정령 희생 → 이동 불가" % ("P1" if p == 1 else "P2"), Color(0.46, 0.94, 0.76))
+				await vfx_mgr.play_wind_bind(from_pos, target_pos)
+				_push_history("wind", "[%s] 바람 정령 희생 → 이동 불가" % ("P1" if p == 1 else "P2"), Color(0.46, 0.94, 0.76))
+			elif fx_tag == "thunder_strike":
+				if _match_mode == "ai" and p == 2:
+					await _show_opponent_card_reveal(card, "상대 마법 시전")
+				sound_mgr.play_sfx("thunder_crack", 0.05, 1.0)
+				sound_mgr.play_sfx("impact_thud", 0.05, 0.0)
+				FloatingText.spawn(_vfx_layer, target_pos + Vector2(0, -26), "⚡ %s!" % card.name, Color(1.0, 0.92, 0.42), 24)
+				vfx_mgr.shake_control(_board_frame, 10.0, _dur(0.22))
+				await vfx_mgr.play_lightning_bolt(target_pos)
+				if _match_mode == "ai" and p == 2:
+					await get_tree().create_timer(_dur(0.12)).timeout
+				_push_history("thunder", "[%s] 마법: %s" % ["P1" if p == 1 else "P2", card.name], Color(0.96, 0.86, 0.34))
+			elif fx_tag == "greening_row":
+				if _match_mode == "ai" and p == 2:
+					await _show_opponent_card_reveal(card, "상대 마법 시전")
+				var row_start: Vector2 = _tiles[tr][0].get_center_global()
+				var row_end: Vector2 = _tiles[tr][GameEngine.COLS - 1].get_center_global()
+				sound_mgr.play_sfx("emerald_chime", 0.04, 0.5)
+				FloatingText.spawn(_vfx_layer, (row_start + row_end) * 0.5 + Vector2(0, -20), "🌿 %s (%d행)" % [card.name, tr + 1], Color(0.48, 0.98, 0.62), 22)
+				await vfx_mgr.play_greening_row(row_start, row_end)
+				if _match_mode == "ai" and p == 2:
+					await get_tree().create_timer(_dur(0.12)).timeout
+				_push_history("leaf", "[%s] 마법: %s (%d행)" % ["P1" if p == 1 else "P2", card.name, tr + 1], Color(0.38, 0.94, 0.56))
+			elif kind == "solar_wind":
+				if _match_mode == "ai" and p == 2:
+					await _show_opponent_card_reveal(card, "상대 마법 시전")
+				var b_rect := Rect2(_board_frame.global_position, _board_frame.size)
+				sound_mgr.play_sfx("emerald_chime", 0.04, 1.0)
+				sound_mgr.play_sfx("magic_whoosh", 0.05, -1.5)
+				FloatingText.spawn(_vfx_layer, b_rect.get_center() + Vector2(0, -24), "☀ %s!" % card.name, Color(1.0, 0.92, 0.44), 26)
+				await vfx_mgr.play_solar_wind(b_rect)
+				if _match_mode == "ai" and p == 2:
+					await get_tree().create_timer(_dur(0.12)).timeout
+				_push_history("sun", "[%s] 마법: %s (전체)" % ["P1" if p == 1 else "P2", card.name], Color(1.0, 0.86, 0.36))
 			else:
 				if _match_mode == "ai" and p == 2:
 					await _show_opponent_card_reveal(card, "상대 마법 시전")
@@ -1037,11 +1094,10 @@ func _handle_event(ev: GameEvent) -> void:
 				sound_mgr.play_sfx("magic_cast", 0.05)
 				sound_mgr.play_sfx("magic_whoosh", 0.06, -2.5)
 				FloatingText.spawn(_vfx_layer, target_pos + Vector2(0, -24), card.name, Color(0.72, 0.86, 1.0), 20)
-				var proj_col := Color(0.32, 0.96, 0.54) if kind == "heal" else Color(0.92, 0.42, 1.0)
-				await vfx_mgr.play_projectile(from_pos, target_pos, proj_col, _dur(0.24))
+				await vfx_mgr.play_race_spell_cast(from_pos, target_pos, card.race, kind)
 				if _match_mode == "ai" and p == 2:
 					await get_tree().create_timer(_dur(0.14)).timeout
-				_push_history("⚡", "[%s] 마법: %s" % ["P1" if p == 1 else "P2", card.name], Color(0.72, 0.52, 0.98))
+				_push_history("thunder", "[%s] 마법: %s" % ["P1" if p == 1 else "P2", card.name], Color(0.72, 0.52, 0.98))
 
 		GameEvent.Type.MOVE:
 			var card: CardData = ev.payload["card"]
@@ -1050,10 +1106,26 @@ func _handle_event(ev: GameEvent) -> void:
 			var fx_tag: String = str(ev.payload.get("fx_tag", ""))
 			var tok: BoardToken = _tokens_by_id.get(card.id)
 			if is_instance_valid(tok):
-				sound_mgr.play_sfx("card_draw", 0.06, -4.0)
 				tok.grid_pos = Vector2i(to_r, to_c)
 				var dest := _get_token_slot_global_pos(to_r, to_c, card.category)
-				if fx_tag == "housing_enter":
+				if fx_tag == "nonstop_ram":
+					sound_mgr.play_sfx("rail_rumble", 0.04, 1.0)
+					var spd: int = int(ev.payload.get("speed", 1))
+					var dash_dur: float = clampf(0.32 - float(maxi(1, spd) - 1) * 0.06, 0.14, 0.32)
+					var from_pos := tok.global_position
+					var payload_axis: String = str(ev.payload.get("axis", card.track_axis))
+					var actual_axis: String = payload_axis
+					if from_pos.distance_squared_to(dest) > 1.0:
+						actual_axis = "vertical" if absf(dest.x - from_pos.x) < absf(dest.y - from_pos.y) else "horizontal"
+					if payload_axis != "" and payload_axis != actual_axis:
+						push_warning("rail axis mismatch: payload=%s actual=%s" % [payload_axis, actual_axis])
+					tok.set_track_axis(actual_axis)
+					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, to_r, to_c), engine.turn_number)
+					var tw := tok.create_tween().set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+					tw.tween_property(tok, "global_position", dest, _dur(dash_dur))
+					await vfx_mgr.play_rail_dash(from_pos, dest, actual_axis, spd)
+				elif fx_tag == "housing_enter":
+					sound_mgr.play_sfx("card_draw", 0.06, -4.0)
 					# 트리로드 엘프 수용: 나무가 공중에 살짝 뜨며 엘프 유닛이 그 밑으로 진입
 					var tree_id: int = int(ev.payload.get("host_tree_id", -1))
 					var tree_tok: BoardToken = _tokens_by_id.get(tree_id)
@@ -1065,6 +1137,7 @@ func _handle_event(ev: GameEvent) -> void:
 					await tw.finished
 					await get_tree().create_timer(_dur(0.14)).timeout
 				else:
+					sound_mgr.play_sfx("card_draw", 0.06, -4.0)
 					var tw := tok.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 					tw.tween_property(tok, "global_position", dest, _dur(0.22))
 					await tw.finished
@@ -1077,14 +1150,34 @@ func _handle_event(ev: GameEvent) -> void:
 			var to_r: int = ev.payload["to_r"]
 			var to_c: int = ev.payload["to_c"]
 			var is_effect_dmg: bool = bool(ev.payload.get("is_effect_damage", false))
+			var attack_style: String = str(ev.payload.get("attack_style", "melee"))
+			var damage_source: String = str(ev.payload.get("damage_source", "default"))
 			var tok: BoardToken = _tokens_by_id.get(attacker.id)
+			var from_pos: Vector2 = _tiles[from_r][from_c].get_center_global()
 			var target_pos: Vector2 = _tiles[to_r][to_c].get_center_global()
 			if is_effect_dmg:
-				var from_pos: Vector2 = _tiles[from_r][from_c].get_center_global()
 				_last_attack_dir = (target_pos - from_pos).normalized()
 				_last_attack_had_impact = false
 				sound_mgr.play_sfx("magic_cast", 0.07)
-				await vfx_mgr.play_projectile(from_pos, target_pos, Color(0.88, 0.44, 1.0), _dur(0.22))
+				if attack_style == "mage":
+					await vfx_mgr.play_race_spell_cast(from_pos, target_pos, attacker.race, "basic_attack")
+				else:
+					await vfx_mgr.play_projectile(from_pos, target_pos, Color(0.84, 0.44, 1.0), 0.18, damage_source)
+			elif attack_style == "archer":
+				_last_attack_dir = (target_pos - from_pos).normalized()
+				_last_attack_had_impact = true
+				sound_mgr.play_sfx("arrow_whoosh", 0.05, 1.0)
+				await vfx_mgr.play_arrow_shot(from_pos, target_pos, attacker.race)
+				sound_mgr.play_sfx("attack_hit", 0.08, -1.0)
+				vfx_mgr.shake_control(_board_frame, 6.0, _dur(0.14))
+			elif attack_style == "train":
+				_last_attack_dir = (target_pos - from_pos).normalized()
+				_last_attack_had_impact = true
+				sound_mgr.play_sfx("rail_rumble", 0.04, 0.5)
+				await vfx_mgr.play_rail_ram(from_pos, target_pos)
+				sound_mgr.play_sfx("attack_hit", 0.08, 1.0)
+				sound_mgr.play_sfx("impact_thud", 0.05, -2.0)
+				vfx_mgr.shake_control(_board_frame, 10.0, _dur(0.18))
 			elif is_instance_valid(tok):
 				var atk_dir := (target_pos - tok.get_center_global()).normalized()
 				_last_attack_dir = atk_dir
@@ -1102,32 +1195,46 @@ func _handle_event(ev: GameEvent) -> void:
 					vfx_mgr.shake_control(_board_frame, 11.0 if is_heavy else 7.0, _dur(0.18))
 				await tok.play_attack_lunge(target_pos, on_impact, hitstop)
 			var def_name := defender.name if defender != null else "대상"
-			_push_history("⚔", "%s → %s 공격" % [attacker.name, def_name], Color(0.96, 0.46, 0.24))
+			_push_history("attack", "%s → %s 공격" % [attacker.name, def_name], Color(0.96, 0.46, 0.24))
 
 		GameEvent.Type.DAMAGE:
 			var card: CardData = ev.payload["card"]
 			var def_absorbed: int = int(ev.payload.get("def_absorbed", 0))
 			var hp_lost: int = int(ev.payload.get("hp_lost", ev.payload.get("amount", 0)))
 			var is_effect_dmg: bool = bool(ev.payload.get("is_effect_damage", false))
+			var damage_source: String = str(ev.payload.get("damage_source", "default"))
 			var r: int = ev.payload["r"]
 			var c: int = ev.payload["c"]
 			var center: Vector2 = _tiles[r][c].get_center_global()
 			if def_absorbed > 0:
-				sound_mgr.play_sfx("shield_block", 0.06)
+				sound_mgr.play_sfx("shield_clang", 0.06)
 				vfx_mgr.spawn_shield_burst(center)
 				FloatingText.spawn(_vfx_layer, center + Vector2(0, -18), "DEF -%d" % def_absorbed, Color(0.42, 0.78, 1.0), 22)
 			if hp_lost > 0:
 				if not _last_attack_had_impact or is_effect_dmg:
 					sound_mgr.play_sfx("attack_hit", 0.08, 1.0)
 					sound_mgr.play_sfx("impact_thud", 0.05, -2.0)
-				vfx_mgr.spawn_hit_burst(center, is_effect_dmg)
-				var col := Color(0.92, 0.48, 1.0) if is_effect_dmg else Color(1.0, 0.26, 0.22)
+				vfx_mgr.spawn_hit_burst(center, is_effect_dmg, damage_source)
+				var col := Color(1.0, 0.26, 0.22)
+				if is_effect_dmg:
+					match damage_source:
+						"fire_strike": col = Color(1.0, 0.56, 0.22)
+						"sun_temple_beam", "sun_pulse", "solar_wind": col = Color(1.0, 0.90, 0.42)
+						"greening_row": col = Color(0.42, 0.98, 0.58)
+						_: col = Color(0.92, 0.48, 1.0)
+				else:
+					match damage_source:
+						"head_on_collision": col = Color(1.0, 0.86, 0.32)
+						"rail_recoil": col = Color(0.78, 0.86, 0.94)
 				FloatingText.spawn(_vfx_layer, center + Vector2(0, 8), "-%d" % hp_lost, col, 32 if hp_lost >= 4 else 28)
-			# 1-A 묵직한 타격감: 고피해(4+) 시 화면 플래시 + 강한 보드 흔들림
+			# 1-A 묵직한 타격감: 고피해(4+) 시 화면 플래시 + 근접 ATTACK 임팩트 직후 중복 쉐이크 방지
 			if hp_lost + def_absorbed >= 4:
 				vfx_mgr.play_screen_flash(Color(1.0, 0.24, 0.16), 0.22, 0.16)
-			var shake_str := minf(16.0, 6.0 + float(hp_lost) * 2.6 + float(def_absorbed) * 1.0)
-			vfx_mgr.shake_control(_board_frame, shake_str, _dur(0.22))
+			if not _last_attack_had_impact or is_effect_dmg:
+				var shake_str := minf(16.0, 6.0 + float(hp_lost) * 2.6 + float(def_absorbed) * 1.0)
+				vfx_mgr.shake_control(_board_frame, shake_str, _dur(0.22))
+			elif hp_lost + def_absorbed >= 4:
+				vfx_mgr.shake_control(_board_frame, 6.0, _dur(0.16))
 			var kb_dir := Vector2.ZERO if is_effect_dmg else _last_attack_dir
 			var kb_px := clampf(6.0 + float(hp_lost + def_absorbed) * 1.5, 6.0, 12.0)
 			_last_attack_had_impact = false
@@ -1143,23 +1250,29 @@ func _handle_event(ev: GameEvent) -> void:
 			var c: int = ev.payload["c"]
 			var fx_tag: String = str(ev.payload.get("fx_tag", ""))
 			var center: Vector2 = _tiles[r][c].get_center_global()
-			if bool(ev.payload.get("emerald_wave", false)):
-				_trigger_emerald_wave()
 			var tok: BoardToken = _tokens_by_id.get(card.id)
-			if fx_tag == "lifesteal_bite":
+			if fx_tag == "lifesteal_bite" or fx_tag == "lifesteal":
 				# 흡혈(흡수): 맹수의 붉은 이빨 물어뜯는 모션 + 붉은 스탯 번뜩임
 				sound_mgr.play_sfx("bite_crunch", 0.06, 1.5)
 				await vfx_mgr.play_fang_bite(center)
 				FloatingText.spawn(_vfx_layer, center, "흡혈 +%d" % amount, Color(1.0, 0.24, 0.28), 26)
 				if is_instance_valid(tok):
-					tok.refresh(engine.current_player == 1)
+					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c), engine.turn_number)
 					tok.play_stat_buff_flash("hp", Color(1.0, 0.22, 0.22))
+			elif fx_tag == "sun_heal":
+				sound_mgr.play_sfx("heal", 0.03)
+				vfx_mgr.spawn_sun_heal(center)
+				FloatingText.spawn(_vfx_layer, center, "회복 +%d" % amount, Color(1.0, 0.90, 0.42), 26)
+				if is_instance_valid(tok):
+					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c), engine.turn_number)
+					tok.play_stat_buff_flash("hp", Color(1.0, 0.88, 0.38))
+				await get_tree().create_timer(_dur(0.22)).timeout
 			else:
 				sound_mgr.play_sfx("heal", 0.03)
-				vfx_mgr.spawn_heal_burst(center)
+				vfx_mgr.spawn_heal_burst(center, false)
 				FloatingText.spawn(_vfx_layer, center, "회복 +%d" % amount, Color(0.32, 0.98, 0.50), 26)
 				if is_instance_valid(tok):
-					tok.refresh(engine.current_player == 1)
+					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c), engine.turn_number)
 					tok.play_stat_buff_flash("hp", Color(0.36, 1.0, 0.52))
 				await get_tree().create_timer(_dur(0.22)).timeout
 
@@ -1171,8 +1284,6 @@ func _handle_event(ev: GameEvent) -> void:
 			var c: int = ev.payload["c"]
 			var fx_tag: String = str(ev.payload.get("fx_tag", ""))
 			var center: Vector2 = _tiles[r][c].get_center_global()
-			if bool(ev.payload.get("emerald_wave", false)):
-				_trigger_emerald_wave()
 			var label := "ATK +%d" % amount
 			var text_col := Color(1.0, 0.86, 0.34)
 			match stat:
@@ -1221,22 +1332,39 @@ func _handle_event(ev: GameEvent) -> void:
 					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c), engine.turn_number)
 					tok.play_stat_buff_flash(stat, Color(1.0, 0.20, 0.22))
 			else:
-				var buff_sfx := "heal"
+				var buff_sfx := "buff_chime"
 				match stat:
 					"track":
-						buff_sfx = "gear_winch"
-					"thunder_dot", "immobile":
-						buff_sfx = "magic_cast"
+						buff_sfx = "rail_click"
+					"thunder_dot":
+						buff_sfx = "thunder_crack"
+					"immobile":
+						buff_sfx = "lock_clank"
 					"return", "enemy_return":
-						buff_sfx = "emerald_chime"
+						buff_sfx = "return_chime"
 				sound_mgr.play_sfx(buff_sfx, 0.06)
-				vfx_mgr.spawn_summon_ring(center, text_col)
+				var is_expired: bool = bool(ev.payload.get("expired", false))
+				var is_debuff: bool = (stat in ["immobile", "thunder_dot", "enemy_return"] and not is_expired) or (stat == "speed" and amount < 0)
+				if stat == "track":
+					var payload_axis: String = str(ev.payload.get("axis", card.track_axis))
+					var eng_card := engine.get_card_at(r, c)
+					var final_axis: String = payload_axis
+					if eng_card != null and eng_card.track_axis != "" and eng_card.track_axis != payload_axis:
+						push_warning("rail axis mismatch: payload=%s engine=%s" % [payload_axis, eng_card.track_axis])
+						final_axis = eng_card.track_axis
+					if is_instance_valid(tok):
+						tok.set_track_axis(final_axis)
+					vfx_mgr.spawn_track_switch(center, final_axis)
+				elif is_debuff:
+					vfx_mgr.spawn_debuff_bind(center, text_col)
+				else:
+					vfx_mgr.spawn_buff_aura(center, text_col, card.race)
 				FloatingText.spawn(_vfx_layer, center, label, text_col, 24)
 				if is_instance_valid(tok):
 					tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c), engine.turn_number)
 					tok.play_stat_buff_flash(stat, text_col)
 				await get_tree().create_timer(_dur(0.24)).timeout
-			_push_history("▲", "%s %s" % [card.name, label], text_col)
+			_push_history("buff", "%s %s" % [card.name, label], text_col)
 
 		GameEvent.Type.GROW:
 			var card: CardData = ev.payload["card"]
@@ -1248,7 +1376,7 @@ func _handle_event(ev: GameEvent) -> void:
 			FloatingText.spawn(_vfx_layer, center + Vector2(0, -16), "고목 성장!" if stage >= 3 else "묘목 성장!", Color(0.66, 1.0, 0.74), 24)
 			var tok: BoardToken = _tokens_by_id.get(card.id)
 			if is_instance_valid(tok):
-				tok.refresh(engine.current_player == 1)
+				tok.refresh(engine.current_player == 1, false, engine.current_player, engine.get_effective_speed(card, r, c), engine.turn_number)
 			await vfx_mgr.play_tree_growth_vortex(center)
 
 		GameEvent.Type.PROMOTE:
@@ -1260,13 +1388,12 @@ func _handle_event(ev: GameEvent) -> void:
 			sound_mgr.play_sfx("victory", 0.0)
 			sound_mgr.play_race_hero_bgm(card.race, 0.15)
 			if card.race == "treelord_elf":
-				_trigger_emerald_wave()
-			vfx_mgr.spawn_summon_ring(center, Color(1.0, 0.84, 0.24))
-			vfx_mgr.play_screen_flash(Color(1.0, 0.86, 0.34), 0.26, 0.24)
+				_trigger_emerald_wave(false)
+			vfx_mgr.play_hero_promote(center, card.race)
 			vfx_mgr.shake_control(_board_frame, 14.0, _dur(0.32))
 			await tok.play_summon_anim()
 			await _show_hero_cutin(card)
-			_push_history("★", "영웅 프로모션: %s!" % card.name, Color(1.0, 0.84, 0.28))
+			_push_history("hero", "영웅 프로모션: %s!" % card.name, Color(1.0, 0.84, 0.28))
 
 		GameEvent.Type.DESTROY:
 			var card: CardData = ev.payload["card"]
@@ -1291,6 +1418,12 @@ func _handle_event(ev: GameEvent) -> void:
 				await vfx_mgr.play_dwarf_hammer_smash(center, sound_mgr)
 				if is_instance_valid(tok):
 					await tok.play_destroy_anim()
+			elif fx_tag == "debris_salvage":
+				# 드워프 잔해 제물 소모: 거대 망치 대신 가벼운 톱니/나사 분해 스파크
+				sound_mgr.play_sfx("gear_winch", 0.04, 0.5)
+				vfx_mgr.spawn_debris_salvage(center)
+				if is_instance_valid(tok):
+					await tok.play_destroy_anim()
 			elif fx_tag == "hook_splatter":
 				# 갈고리 처형 종료: 이미 끌어당겨져 붉은 물감 잔상과 함께 사라짐
 				if is_instance_valid(tok):
@@ -1301,7 +1434,7 @@ func _handle_event(ev: GameEvent) -> void:
 				vfx_mgr.shake_control(_board_frame, 11.5, _dur(0.24))
 				if is_instance_valid(tok):
 					await tok.play_destroy_anim()
-			_push_history("💀", "%s 파괴" % card.name, Color(0.86, 0.24, 0.24))
+			_push_history("destroy", "%s 파괴" % card.name, Color(0.86, 0.24, 0.24))
 
 		GameEvent.Type.CAPTURE_UPDATE:
 			var p1: int = ev.payload["p1"]
@@ -1698,10 +1831,10 @@ func _sync_all_board_visuals() -> void:
 	_rebuild_active_buttons()
 
 
-func _trigger_emerald_wave() -> void:
+func _trigger_emerald_wave(with_flash: bool = true) -> void:
 	sound_mgr.play_sfx("emerald_chime", 0.04, 1.0)
 	var board_center := _board_frame.global_position + _board_frame.size * 0.5
-	vfx_mgr.play_emerald_wave(board_center, maxf(_board_frame.size.x, _board_frame.size.y) * 0.85)
+	vfx_mgr.play_emerald_wave(board_center, maxf(_board_frame.size.x, _board_frame.size.y) * 0.85, with_flash)
 
 
 func _show_opponent_card_reveal(card: CardData, action_tag: String) -> void:
@@ -1962,3 +2095,20 @@ func _open_graveyard_modal() -> void:
 func _show_result_modal(w: int, reason: String) -> void:
 	if _overlays != null:
 		_overlays.show_result_modal(w, reason, engine, _match_mode == "local_2p")
+
+
+class SettingsGearDecal extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(24, 24)
+		size = Vector2(24, 24)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := Vector2(12, 12)
+		draw_circle(c + Vector2(1, 1.5), 9.0, Color(0.04, 0.04, 0.05, 0.65))
+		for i: int in 8:
+			var ang := float(i) * TAU / 8.0
+			draw_line(c + Vector2(cos(ang), sin(ang)) * 5.0, c + Vector2(cos(ang), sin(ang)) * 10.0, Color(0.86, 0.72, 0.36), 3.0)
+		draw_circle(c, 6.8, Color(0.76, 0.62, 0.30))
+		draw_arc(c, 6.8, 0.0, TAU, 16, Color(1.0, 0.94, 0.72), 1.3)
+		draw_circle(c, 2.8, Color(0.16, 0.14, 0.12))

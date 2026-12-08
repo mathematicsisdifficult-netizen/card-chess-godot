@@ -27,12 +27,11 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 5)
 	mouse_filter = Control.MOUSE_FILTER_PASS
 
-	# 상단 전체 배틀 로그 토글 버튼
+	# 상단 전체 배틀 로그 토글 버튼 (32x32 self-draw 아이콘, 이모지 없음)
 	_toggle_btn = Button.new()
-	_toggle_btn.text = "📜"
+	_toggle_btn.text = ""
 	_toggle_btn.tooltip_text = "배틀 로그 펼치기 / 접기"
-	_toggle_btn.custom_minimum_size = Vector2(40, 34)
-	_toggle_btn.add_theme_font_size_override("font_size", 16)
+	_toggle_btn.custom_minimum_size = Vector2(40, 38)
 	var tsb := StyleBoxFlat.new()
 	tsb.bg_color = Color(0.24, 0.18, 0.12, 0.96)
 	tsb.border_color = Color(0.92, 0.74, 0.34, 0.95)
@@ -42,6 +41,9 @@ func _ready() -> void:
 	var tsb_h := tsb.duplicate()
 	tsb_h.bg_color = Color(0.34, 0.26, 0.16, 0.98)
 	_toggle_btn.add_theme_stylebox_override("hover", tsb_h)
+	var log_ico := HistoryIcon.new("log", Color(0.98, 0.84, 0.44))
+	log_ico.position = Vector2(4, 3)
+	_toggle_btn.add_child(log_ico)
 	_toggle_btn.pressed.connect(_on_toggle_log_panel)
 	add_child(_toggle_btn)
 
@@ -91,7 +93,7 @@ func _ready() -> void:
 	panel_root.add_child(hdr_row)
 
 	var hdr_lbl := Label.new()
-	hdr_lbl.text = "📜 배틀 로그"
+	hdr_lbl.text = "배틀 로그"
 	hdr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_lbl.add_theme_font_size_override("font_size", 14)
 	hdr_lbl.add_theme_color_override("font_color", Color(0.98, 0.84, 0.44))
@@ -226,10 +228,8 @@ func _rebuild_bar() -> void:
 			continue
 
 		var btn := Button.new()
-		btn.text = str(entry["icon"])
+		btn.text = ""
 		btn.custom_minimum_size = Vector2(40, 38)
-		btn.add_theme_font_size_override("font_size", 15)
-		btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.88))
 
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.16, 0.13, 0.11, 0.92)
@@ -240,6 +240,10 @@ func _rebuild_bar() -> void:
 		var sb_h := sb.duplicate()
 		sb_h.bg_color = Color(0.24, 0.20, 0.16, 0.98)
 		btn.add_theme_stylebox_override("hover", sb_h)
+
+		var h_ico := HistoryIcon.new(str(entry["icon"]), entry["color"])
+		h_ico.position = Vector2(4, 3)
+		btn.add_child(h_ico)
 
 		var detail_str: String = str(entry["summary"])
 		btn.mouse_entered.connect(func() -> void:
@@ -284,11 +288,19 @@ func _rebuild_log_panel() -> void:
 			end_box.add_child(line_bot)
 			_log_vbox.add_child(end_box)
 		else:
-			var row := Label.new()
-			row.text = "%s  %s" % [str(item["icon"]), str(item["text"])]
-			row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			row.add_theme_font_size_override("font_size", 12)
-			row.add_theme_color_override("font_color", Color(0.94, 0.90, 0.82))
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 6)
+			var mini_ico := HistoryIcon.new(str(item["icon"]), item.get("color", Color.WHITE))
+			mini_ico.custom_minimum_size = Vector2(20, 20)
+			mini_ico.size = Vector2(20, 20)
+			row.add_child(mini_ico)
+			var lbl := Label.new()
+			lbl.text = str(item["text"])
+			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lbl.add_theme_font_size_override("font_size", 12)
+			lbl.add_theme_color_override("font_color", Color(0.94, 0.90, 0.82))
+			row.add_child(lbl)
 			_log_vbox.add_child(row)
 
 	if _log_panel.visible:
@@ -299,3 +311,78 @@ func _scroll_log_to_bottom() -> void:
 	await get_tree().process_frame
 	if is_instance_valid(_log_scroll):
 		_log_scroll.scroll_vertical = int(_log_scroll.get_v_scroll_bar().max_value)
+
+
+class HistoryIcon extends Control:
+	var kind: String = "summon"
+	var accent: Color = Color.WHITE
+
+	func _init(p_kind: String, p_accent: Color) -> void:
+		kind = p_kind
+		accent = p_accent
+		custom_minimum_size = Vector2(32, 32)
+		size = Vector2(32, 32)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var s := minf(size.x, size.y) / 32.0
+		var c := size * 0.5
+		draw_circle(c + Vector2(1, 1.5) * s, 11.5 * s, Color(0.03, 0.03, 0.03, 0.6))
+		draw_circle(c, 12.0 * s, Color(accent.r, accent.g, accent.b, 0.20))
+
+		match kind:
+			"log":
+				var r := Rect2(c + Vector2(-8, -10) * s, Vector2(16, 20) * s)
+				draw_rect(r, Color(0.86, 0.72, 0.44), true)
+				draw_rect(r, Color(0.26, 0.18, 0.08), false, 1.5 * s)
+				for i: int in 3:
+					var y := r.position.y + (5.0 + float(i) * 4.5) * s
+					draw_line(Vector2(r.position.x + 3 * s, y), Vector2(r.end.x - 3 * s, y), Color(0.28, 0.18, 0.08), 1.5 * s)
+			"attack", "⚔":
+				var b := PackedVector2Array([c + Vector2(-8, 8) * s, c + Vector2(8, -8) * s, c + Vector2(9, -3) * s, c + Vector2(-3, 9) * s])
+				draw_colored_polygon(b, Color(0.96, 0.46, 0.24))
+				draw_line(c + Vector2(-7, 7) * s, c + Vector2(8, -8) * s, Color(1.0, 0.94, 0.88), 1.8 * s)
+				draw_line(c + Vector2(-8, 2) * s, c + Vector2(-2, 8) * s, Color(0.96, 0.80, 0.34), 2.4 * s)
+			"sun", "☀":
+				draw_circle(c, 6.0 * s, Color(1.0, 0.86, 0.32))
+				draw_circle(c, 3.2 * s, Color(1.0, 1.0, 0.92))
+				for i: int in 8:
+					var ang := float(i) * TAU / 8.0
+					draw_line(c + Vector2(cos(ang), sin(ang)) * 7.5 * s, c + Vector2(cos(ang), sin(ang)) * 12.0 * s, Color(1.0, 0.90, 0.44), 1.8 * s)
+			"thunder", "⚡":
+				var bolt := PackedVector2Array([c + Vector2(2, -11) * s, c + Vector2(-5, -1) * s, c + Vector2(1, -1) * s, c + Vector2(-3, 11) * s, c + Vector2(6, -2) * s, c + Vector2(0, -2) * s])
+				draw_colored_polygon(bolt, Color(1.0, 0.88, 0.34))
+				draw_line(c + Vector2(1, -9) * s, c + Vector2(-2, 7) * s, Color(1.0, 1.0, 0.94), 1.4 * s)
+			"leaf", "🌿":
+				var lf := PackedVector2Array([c + Vector2(0, 9) * s, c + Vector2(-8, 0) * s, c + Vector2(0, -10) * s, c + Vector2(8, 0) * s])
+				draw_colored_polygon(lf, Color(0.38, 0.94, 0.56))
+				draw_line(c + Vector2(0, 10) * s, c + Vector2(0, -8) * s, Color(0.88, 1.0, 0.90), 1.6 * s)
+			"wind", "💨":
+				for i: int in 3:
+					var y := (-5.0 + float(i) * 5.0) * s
+					draw_line(c + Vector2(-10 * s, y), c + Vector2(6 * s, y), Color(0.62, 0.94, 1.0), 2.2 * s)
+					draw_arc(c + Vector2(6 * s, y - 2.5 * s), 2.5 * s, -PI * 0.5, PI * 0.8, 8, Color(0.92, 0.99, 1.0), 1.6 * s)
+			"hook", "⛓":
+				draw_arc(c + Vector2(0, -3) * s, 6.5 * s, PI * 0.2, TAU * 0.85, 14, Color(0.86, 0.42, 0.24), 2.8 * s)
+				draw_circle(c + Vector2(0, -9) * s, 2.5 * s, Color(0.96, 0.26, 0.26))
+			"destroy", "💀":
+				draw_circle(c + Vector2(0, -2) * s, 7.5 * s, Color(0.90, 0.26, 0.26))
+				draw_circle(c + Vector2(-3, -3) * s, 2.0 * s, Color(0.10, 0.05, 0.05))
+				draw_circle(c + Vector2(3, -3) * s, 2.0 * s, Color(0.10, 0.05, 0.05))
+				draw_rect(Rect2(c + Vector2(-4, 4) * s, Vector2(8, 5) * s), Color(0.90, 0.26, 0.26), true)
+			"buff", "▲":
+				var arr := PackedVector2Array([c + Vector2(0, -10) * s, c + Vector2(9, 4) * s, c + Vector2(3, 4) * s, c + Vector2(3, 10) * s, c + Vector2(-3, 10) * s, c + Vector2(-3, 4) * s, c + Vector2(-9, 4) * s])
+				draw_colored_polygon(arr, accent)
+				draw_line(c + Vector2(0, -8) * s, c + Vector2(0, 8) * s, Color(1.0, 1.0, 0.92, 0.85), 1.5 * s)
+			"hero", "★":
+				var pts := PackedVector2Array()
+				for i: int in 10:
+					var ang := float(i) * TAU / 10.0 - PI * 0.5
+					var rad := (11.0 if i % 2 == 0 else 4.8) * s
+					pts.append(c + Vector2(cos(ang), sin(ang)) * rad)
+				draw_colored_polygon(pts, Color(1.0, 0.86, 0.30))
+				draw_circle(c, 3.0 * s, Color(1.0, 1.0, 0.92))
+			_:
+				var star := PackedVector2Array([c + Vector2(0, -10) * s, c + Vector2(3, -3) * s, c + Vector2(10, 0) * s, c + Vector2(3, 3) * s, c + Vector2(0, 10) * s, c + Vector2(-3, 3) * s, c + Vector2(-10, 0) * s, c + Vector2(-3, -3) * s])
+				draw_colored_polygon(star, accent)
+				draw_circle(c, 2.8 * s, Color(1.0, 1.0, 0.95))

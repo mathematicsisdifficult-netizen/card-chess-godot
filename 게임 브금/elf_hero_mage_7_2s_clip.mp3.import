@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://18kid681t3p4"
+path="res://.godot/imported/elf_hero_mage_7_2s_clip.mp3-18498ae4c3d3fdf545a04552d0d69ced.mp3str"
+
+[deps]
+
+source_file="res://게임 브금/elf_hero_mage_7_2s_clip.mp3"
+dest_files=["res://.godot/imported/elf_hero_mage_7_2s_clip.mp3-18498ae4c3d3fdf545a04552d0d69ced.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
