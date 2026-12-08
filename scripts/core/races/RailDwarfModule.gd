@@ -136,8 +136,7 @@ func execute_active(
 				return {"handled": true, "events": events}
 			card.track_switched_this_turn = true
 			card.track_axis = "horizontal" if card.track_axis == "vertical" else "vertical"
-			# 노선 전환 패널티: 남은 이동기회 전부 소멸 (이동 후에도 전환 가능)
-			card.move_chances = 0
+			# 선로 전환: 턴당 1회, 이동기회 소모 없음
 			events.append(GameEvent.make(GameEvent.Type.BUFF, {
 				"card": card, "stat": "track", "amount": 1, "r": r, "c": c,
 			}))

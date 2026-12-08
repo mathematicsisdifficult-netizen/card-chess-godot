@@ -932,6 +932,20 @@ func _destroy_card_directly(
 		for mod in _race_modules():
 			mod.collect_tribute_summon_candidates(self, target, r, c, ctx, candidates)
 
+	# 철거열차 패시브: 적 건물 파괴 시 추가 이동기회 +1 (잔해 소환 후보와 독립)
+	var demolition_move_bonus_events: Array[GameEvent] = []
+	if is_combat_kill and target.category == CardData.Category.BUILDING \
+		and attacker != null and target.owner != attacker.owner \
+		and int(attacker.meta.get("bonus_move_on_building_destroy", 0)) > 0:
+		var atk_pos := find_card_on_board(attacker.id)
+		if not atk_pos.is_empty():
+			var move_bonus: int = maxi(0, int(attacker.meta.get("bonus_move_on_building_destroy", 0)))
+			attacker.move_chances += move_bonus
+			demolition_move_bonus_events.append(GameEvent.make(GameEvent.Type.BUFF, {
+				"card": attacker, "stat": "move", "amount": move_bonus,
+				"r": int(atk_pos["r"]), "c": int(atk_pos["c"]),
+			}))
+
 	# 빈 칸이 필요한 패시브 후보는 현재 칸 상태 기준으로 필터링
 	var eligible_cands: Array[Dictionary] = []
 	var cell_empty_now := is_cell_empty(r, c)
@@ -952,6 +966,8 @@ func _destroy_card_directly(
 		elif is_dwarf_bldg_smash:
 			destroy_fx = "dwarf_hammer_smash"
 	events.append(GameEvent.make(GameEvent.Type.DESTROY, {"card": target, "r": r, "c": c, "fx_tag": destroy_fx}))
+	if not demolition_move_bonus_events.is_empty():
+		events.append_array(demolition_move_bonus_events)
 
 	# 2) 공존 붕괴: 건물이 파괴되면 수용되어 있던 내부 유닛도 함께 파괴
 	if target.category == CardData.Category.BUILDING:
@@ -1215,6 +1231,15 @@ func end_turn() -> Array[GameEvent]:
 			for card in get_cards_at(r, c):
 				if card.owner == current_player:
 					_grant_basic_actions(card)
+					var regen: int = int(card.meta.get("regen_hp_per_turn", 0))
+					if regen > 0 and card.hp < card.max_hp:
+						var before_hp := card.hp
+						card.hp = mini(card.max_hp, card.hp + regen)
+						var healed := card.hp - before_hp
+						if healed > 0:
+							events.append(GameEvent.make(GameEvent.Type.HEAL, {
+								"card": card, "amount": healed, "r": r, "c": c, "hp_after": card.hp,
+							}))
 					if card.meta.has("sun_temple_beam"):
 						pending_turn_start_beams.append(card.id)
 

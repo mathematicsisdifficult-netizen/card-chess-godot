@@ -6,15 +6,16 @@
       "name": "장갑 열차",
       "category": "unit",
       "atk": 1,
-      "hp": 3,
-      "defense": 6,
+      "hp": 5,
+      "defense": 3,
       "behavior": "train",
       "building_type": "",
-      "effect_text": "열차 · 속력(1) · 철거+1 · 액티브:노선전환",
+      "effect_text": "열차 · 속력(1) · 철거+1 · 패시브:매턴 HP1 회복 · 액티브:선로전환",
       "meta": {
         "speed": 1,
         "demolition": 1,
-        "switch_track": true
+        "switch_track": true,
+        "regen_hp_per_turn": 1
       },
       "art_path": "res://assets/cards/dwarf_charge_tank.png",
       "collectible": true
@@ -28,11 +29,12 @@
       "defense": 3,
       "behavior": "train",
       "building_type": "",
-      "effect_text": "열차 · 속력(1) · 철거+3 · 액티브:노선전환",
+      "effect_text": "열차 · 속력(1) · 철거+3 · 패시브:적 건물 파괴 시 이동+1 · 액티브:선로전환",
       "meta": {
         "speed": 1,
         "demolition": 3,
-        "switch_track": true
+        "switch_track": true,
+        "bonus_move_on_building_destroy": 1
       },
       "art_path": "res://assets/cards/dwarf_drill_tank.png",
       "collectible": true
@@ -43,10 +45,10 @@
       "category": "unit",
       "atk": 1,
       "hp": 3,
-      "defense": 1,
+      "defense": 3,
       "behavior": "train",
       "building_type": "",
-      "effect_text": "열차 · 속력(2) · 철거+1 · 액티브:노선전환",
+      "effect_text": "열차 · 속력(2) · 철거+1 · 액티브:선로전환",
       "meta": {
         "speed": 2,
         "demolition": 1,
@@ -124,7 +126,11 @@
       "behavior": "",
       "building_type": "",
       "effect_text": "행동소모 열차+같은노선 적 · (HP+DEF)공격후 적 고유ATK 반동",
-      "meta": { "magic_type": "normal", "spell_kind": "head_on_collision", "two_step": true },
+      "meta": {
+        "magic_type": "normal",
+        "spell_kind": "head_on_collision",
+        "two_step": true
+      },
       "art_path": "res://assets/cards/dwarf_charge_tank.png",
       "collectible": true
     },
@@ -138,7 +144,10 @@
       "behavior": "",
       "building_type": "",
       "effect_text": "적 건물 파괴 (수용 유닛 동반 파괴)",
-      "meta": { "magic_type": "normal", "spell_kind": "demolish_building" },
+      "meta": {
+        "magic_type": "normal",
+        "spell_kind": "demolish_building"
+      },
       "art_path": "res://assets/cards/dwarf_blade_tank.png",
       "collectible": true
     },
@@ -152,7 +161,10 @@
       "behavior": "",
       "building_type": "",
       "effect_text": "아군 열차 행동력+1 (급행 열차 미적용)",
-      "meta": { "magic_type": "normal", "spell_kind": "accelerate_train" },
+      "meta": {
+        "magic_type": "normal",
+        "spell_kind": "accelerate_train"
+      },
       "art_path": "res://assets/cards/dwarf_drill_tank.png",
       "collectible": true
     },
@@ -165,7 +177,7 @@
       "defense": 3,
       "behavior": "train",
       "building_type": "",
-      "effect_text": "영웅 · 열차 · 매턴 아군열차 속력+1 · 액티브:노선전환/논스톱",
+      "effect_text": "영웅 · 열차 · 매턴 아군열차 속력+1 · 액티브:선로전환/논스톱",
       "meta": {
         "hero": true,
         "speed": 1,

@@ -398,8 +398,9 @@ func _test_rail_dwarf_mechanics() -> void:
 	_assert(eng.get_effective_speed(demo_train, 3, 1) == 2, "Fuel base grants +1 temp speed to vertical non-express train field-wide")
 	_assert(demo_train.atk == 2, "Fuel base grants +1 ATK to vertical train field-wide (1 -> 2)")
 
-	# 급행 열차는 급유기지 속력/가속 미적용 확인 (세로 ATK+1은 적용)
+	# 급행 열차는 1/3/3 능력치 및 급유기지 속력/가속 미적용 확인 (세로 ATK+1은 적용)
 	var express: CardData = db.create_card_instance("dwarf_express_train", 803, 1)
+	_assert(express.atk == 1 and express.hp == 3 and express.defense == 3, "Express Train base stats are 1/3/3")
 	eng.set_card_at(2, 1, express)
 	eng._grant_basic_actions(express)
 	eng._sync_hero_auras()
@@ -414,12 +415,62 @@ func _test_rail_dwarf_mechanics() -> void:
 	var maint: CardData = db.create_card_instance("dwarf_maintenance_base", 806, 1)
 	eng.set_card_at(0, 0, maint)
 	eng._grant_basic_actions(maint)
+	var moves_before_switch := demo_train.move_chances
 	eng.execute_active(801, "switch_track")
 	_assert(demo_train.track_axis == "horizontal", "Switch track changes vertical to horizontal")
-	_assert(demo_train.move_chances == 0, "Switch track clears remaining move chances (penalty)")
+	_assert(demo_train.move_chances == moves_before_switch, "Switch track does NOT consume move chances")
 	_assert(eng.get_effective_speed(demo_train, 3, 1) == 1, "Fuel base speed bonus disappears on horizontal track")
 	_assert(demo_train.atk == 1, "Fuel base ATK+1 disappears on horizontal track")
 	_assert(demo_train.defense == 4, "Maintenance base grants +1 DEF immediately on horizontal track (3 -> 4)")
+
+	# 철거열차 패시브: 적 건물 파괴 시 추가 이동기회 +1 (장갑열차는 미적용)
+	var dmove: CardData = db.create_card_instance("dwarf_demolition_train", 860, 1)
+	eng.set_card_at(1, 3, dmove)
+	eng._grant_basic_actions(dmove)
+	var demo_bld: CardData = db.create_card_instance("elf_forest_temple", 861, 2)
+	eng.set_card_at(0, 3, demo_bld) # 세로 노선 정면(0,3)
+	var dmove_before := dmove.move_chances
+	var dmove_evs := eng.attack_piece(860, 0, 3)
+	_assert(eng.get_building_at(0, 3) != null and eng.get_building_at(0, 3).is_debris(), "Demolition train destroys enemy building (spawns debris)")
+	_assert(dmove.move_chances == dmove_before + 1, "Demolition train gains +1 move chance on enemy building destroy")
+	var has_move_buff_ev := false
+	for ev in dmove_evs:
+		if ev.type == GameEvent.Type.BUFF and str(ev.payload.get("stat", "")) == "move" and ev.payload.get("card") == dmove:
+			has_move_buff_ev = true
+	_assert(has_move_buff_ev, "Demolition train emits move BUFF event on enemy building destroy")
+	var arm_move: CardData = db.create_card_instance("dwarf_armored_train", 862, 1)
+	eng.set_card_at(1, 2, arm_move)
+	eng._grant_basic_actions(arm_move)
+	var arm_bld: CardData = db.create_card_instance("elf_forest_temple", 863, 2)
+	arm_bld.hp = 2 # 장갑열차(ATK1+철거1=2)로 파괴 가능하도록
+	eng.set_card_at(0, 2, arm_bld) # 세로 노선 정면(0,2)
+	var arm_move_before := arm_move.move_chances
+	eng.attack_piece(862, 0, 2)
+	_assert(arm_move.move_chances == arm_move_before, "Armored train does NOT gain move bonus on building destroy")
+	eng.clear_slot(0, 3, eng.get_building_at(0, 3))
+	eng.clear_slot(0, 2, eng.get_building_at(0, 2))
+	eng.clear_slot(1, 3, dmove)
+	eng.clear_slot(1, 2, arm_move)
+
+	# 장갑열차: 1/5/3 + 자기 턴 시작마다 HP 1 회복(최대치 초과 불가)
+	var armor: CardData = db.create_card_instance("dwarf_armored_train", 864, 1)
+	_assert(armor.atk == 1 and armor.hp == 5 and armor.max_hp == 5 and armor.defense == 3, "Armored train base stats are 1/5/3")
+	eng.set_card_at(2, 3, armor)
+	armor.hp = 3
+	eng.turn_number = 2 # next end_turn -> P1 turn 3
+	eng.current_player = 2
+	eng.end_turn()
+	_assert(armor.hp == 4, "Armored train regenerates +1 HP at owner turn start")
+	eng.end_turn() # P2 turn 4
+	_assert(armor.hp == 4, "Armored train does not regenerate on enemy turn start")
+	eng.turn_number = 4
+	eng.current_player = 2
+	eng.end_turn() # P1 turn 5
+	_assert(armor.hp == 5, "Armored train regeneration caps at max HP")
+	eng.clear_slot(2, 3, armor)
+	eng.turn_number = 3
+	eng.current_player = 1
+	eng.phase = GameEngine.Phase.PLAY
 
 	# 철거 열차(가로 노선): 세로(1,1)는 공격 불가, 같은 행 가로(2,2) 적 건물 파괴 -> 잔해(0/1) 제물 소환
 	eng.clear_slot(2, 1, express)
