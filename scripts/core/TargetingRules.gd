@@ -118,7 +118,7 @@ static func get_valid_second_targets(engine: GameEngine, player: int, card: Card
 		for r in GameEngine.ROWS:
 			for c in GameEngine.COLS:
 				var u := engine.get_unit_at(r, c)
-				if u != null and u.owner == player:
+				if u != null and u.owner == player and engine._can_receive_stat_buff(u):
 					cells.append(Vector2i(r, c))
 	elif kind == "head_on_collision" and engine.in_bounds(first_r, first_c):
 		var train := engine.get_unit_at(first_r, first_c)

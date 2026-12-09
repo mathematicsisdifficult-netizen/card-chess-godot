@@ -1124,6 +1124,18 @@ func _handle_event(ev: GameEvent) -> void:
 					var tw := tok.create_tween().set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 					tw.tween_property(tok, "global_position", dest, _dur(dash_dur))
 					await vfx_mgr.play_rail_dash(from_pos, dest, actual_axis, spd)
+				elif fx_tag == "hook_grab":
+					var gr: int = int(ev.payload.get("grabber_r", to_r))
+					var gc: int = int(ev.payload.get("grabber_c", to_c))
+					var fr: int = int(ev.payload.get("from_r", to_r))
+					var fc: int = int(ev.payload.get("from_c", to_c))
+					var grabber_center: Vector2 = _tiles[gr][gc].get_center_global()
+					var target_origin: Vector2 = _tiles[fr][fc].get_center_global()
+					var dest_center: Vector2 = _tiles[to_r][to_c].get_center_global()
+					await vfx_mgr.play_hook_grab(grabber_center, target_origin, dest_center, tok, sound_mgr)
+					tok.grid_pos = Vector2i(to_r, to_c)
+					tok.global_position = dest
+					_push_history("grab", "[%s] 그랩: %s" % ["P1" if card.owner == 1 else "P2", card.name], Color(0.95, 0.62, 0.26))
 				elif fx_tag == "housing_enter":
 					sound_mgr.play_sfx("card_draw", 0.06, -4.0)
 					# 트리로드 엘프 수용: 나무가 공중에 살짝 뜨며 엘프 유닛이 그 밑으로 진입

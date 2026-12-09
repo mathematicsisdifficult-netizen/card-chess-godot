@@ -54,7 +54,7 @@
           "label": "정령 소환"
         }
       },
-      "art_path": "res://assets/cards/elf_archer.png",
+      "art_path": "res://assets/cards/elf_wind_priest.png",
       "collectible": true
     },
     {
@@ -118,7 +118,7 @@
           "value": 1
         }
       },
-      "art_path": "res://assets/cards/elf_fortress.png",
+      "art_path": "res://assets/cards/elf_wind_temple.png",
       "collectible": true
     },
     {
@@ -173,23 +173,25 @@
         "damage": 1,
         "heal": 1
       },
-      "art_path": "res://assets/cards/elf_heal_spell.png",
+      "art_path": "res://assets/cards/elf_solar_wind.png",
       "collectible": true
     },
     {
       "card_id": "elf_entlord",
       "name": "엔트로드",
       "category": "unit",
-      "atk": 1,
+      "atk": 0,
       "hp": 5,
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
-      "effect_text": "영웅 · 숲의지배 · 제물소환(엔트소환)",
+      "effect_text": "영웅 · 턴시작 씨앗(행) · 움직여라(열 고목→엔트)",
       "meta": {
         "hero": true,
-        "forest_lord": true,
-        "ent_summon": true
+        "forest_seed_passive": true,
+        "entwine_column": {
+          "label": "움직여라"
+        }
       },
       "art_path": "res://assets/cards/elf_golem.png",
       "collectible": false

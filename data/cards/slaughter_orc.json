@@ -10,9 +10,9 @@
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
-      "effect_text": "전사 · 도살",
-      "meta": { "slaughter": true },
-      "art_path": "res://assets/cards/orc_warrior.png",
+      "effect_text": "전사 · 도살 · 처치시 공격+1(턴당1회)",
+      "meta": { "slaughter": true, "on_kill_gain_attack_chance": 1 },
+      "art_path": "res://assets/cards/orc_double_blade.png",
       "collectible": true
     },
     {
@@ -20,7 +20,7 @@
       "name": "늑대 기수",
       "category": "unit",
       "atk": 0,
-      "hp": 2,
+      "hp": 3,
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
@@ -33,13 +33,13 @@
       "card_id": "orc_hook_thrower",
       "name": "갈고리 투척자",
       "category": "unit",
-      "atk": 2,
-      "hp": 1,
+      "atk": 1,
+      "hp": 2,
       "defense": 0,
       "behavior": "archer",
       "building_type": "",
-      "effect_text": "궁수 · 택1 · 도살",
-      "meta": { "slaughter": true },
+      "effect_text": "궁수 · 그랩 · 도살",
+      "meta": { "slaughter": true, "hook_grab": true },
       "art_path": "res://assets/cards/orc_hook_thrower.png",
       "collectible": true
     },
@@ -52,7 +52,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 제물:해체(ATK)",
+      "effect_text": "석상 · 제물:해체(고기 현재HP만큼 ATK+)",
       "meta": { "butcher_dismantle": { "stat": "atk", "label": "해체(ATK+)" } },
       "art_path": "res://assets/cards/orc_wolf_butcher.png",
       "collectible": true
@@ -66,9 +66,9 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 제물:해체(최대HP)",
+      "effect_text": "석상 · 제물:해체(고기 현재HP만큼 최대HP+)",
       "meta": { "butcher_dismantle": { "stat": "max_hp", "label": "해체(최대HP+)" } },
-      "art_path": "res://assets/cards/orc_fortress.png",
+      "art_path": "res://assets/cards/orc_pig_butcher.png",
       "collectible": true
     },
     {
@@ -110,7 +110,7 @@
       "building_type": "",
       "effect_text": "제물(부상 적)→아군ATK",
       "meta": { "magic_type": "normal", "spell_kind": "slaughter_grant", "two_step": true },
-      "art_path": "res://assets/cards/orc_fire_strike.png",
+      "art_path": "res://assets/cards/orc_bone_and_flesh.png",
       "collectible": true
     },
     {
@@ -134,10 +134,10 @@
           "building_type": "statue",
           "effect_text": "석상 · 전투파괴시 동반처치",
           "trap_retaliation_kill": true,
-          "art_path": "res://assets/cards/orc_mage.png"
+          "art_path": "res://assets/cards/orc_trap.png"
         }
       },
-      "art_path": "res://assets/cards/orc_mage.png",
+      "art_path": "res://assets/cards/orc_trap.png",
       "collectible": true
     },
     {
@@ -149,14 +149,14 @@
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
-      "effect_text": "영웅 · 흡혈 · 갈고리처형",
+      "effect_text": "영웅 · 직접해체 오라 · 도살 · 그랩",
       "meta": {
         "hero": true,
-        "hero_maxhp_aura": 2,
-        "hero_lifesteal": true,
-        "hook_execute": true
+        "direct_dismantle_aura": true,
+        "slaughter": true,
+        "hook_grab": true
       },
-      "art_path": "res://assets/cards/orc_golem.png",
+      "art_path": "res://assets/cards/orc_hook_butcher.png",
       "collectible": false
     }
   ]

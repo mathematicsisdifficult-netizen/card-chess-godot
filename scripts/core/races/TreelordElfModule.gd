@@ -62,16 +62,11 @@ func collect_active_specs(
 		if not engine.get_active_targets(card.id, "spirit_sacrifice", 1).is_empty():
 			specs.append({"id": "spirit_sacrifice", "label": "희생(%d턴 이동불가)" % card.hp, "steps": 1})
 
-	# 엔트로드: 엔트 소환 (행동력 1 소모)
-	if bool(card.meta.get("ent_summon", false)) and not card.active_used_this_turn and has_full_action:
-		var has_mature_tree := false
-		for tr in GameEngine.ROWS:
-			for tc in GameEngine.COLS:
-				var b := engine.get_building_at(tr, tc)
-				if b != null and b.owner == card.owner and b.is_tree() and int(b.meta.get("tree_stage", 1)) >= 3 and engine.get_unit_at(tr, tc) == null:
-					has_mature_tree = true
-		if has_mature_tree:
-			specs.append({"id": "ent_summon", "label": "엔트 소환(고목→유닛)", "steps": 0})
+	# 엔트로드: 움직여라 (열 전체 아군 3단계 고목 -> 엔트 변환, 행동력 1 소모)
+	if card.meta.has("entwine_column") and not card.active_used_this_turn and has_full_action:
+		if not engine.get_active_targets(card.id, "entwine_column", 1).is_empty():
+			var e_label: String = str(card.meta["entwine_column"].get("label", "움직여라"))
+			specs.append({"id": "entwine_column", "label": e_label, "steps": 1})
 
 
 func get_active_targets(
@@ -119,7 +114,7 @@ func get_active_targets(
 			for tr in GameEngine.ROWS:
 				for tc in GameEngine.COLS:
 					var u := engine.get_unit_at(tr, tc)
-					if u != null and u.owner == card.owner:
+					if u != null and u.owner == card.owner and engine._can_receive_stat_buff(u):
 						cells.append(Vector2i(tr, tc))
 			return {"handled": true, "cells": cells}
 
@@ -142,6 +137,15 @@ func get_active_targets(
 				var t := engine.get_card_at(nr, nc)
 				if t != null and t.owner != card.owner:
 					cells.append(Vector2i(nr, nc))
+			return {"handled": true, "cells": cells}
+
+		"entwine_column":
+			for tc in GameEngine.COLS:
+				for tr in GameEngine.ROWS:
+					var b := engine.get_building_at(tr, tc)
+					if b != null and b.owner == card.owner and b.is_tree() and int(b.meta.get("tree_stage", 1)) >= 3 and engine.get_unit_at(tr, tc) == null:
+						cells.append(Vector2i(tr, tc))
+						break
 			return {"handled": true, "cells": cells}
 
 	return {"handled": false}
@@ -233,7 +237,7 @@ func execute_active(
 			if card.active_used_this_turn or not engine.get_active_targets(card.id, active_id, 1).has(t1):
 				return {"handled": true, "events": events}
 			var u := engine.get_unit_at(t1.x, t1.y)
-			if u == null or u.owner != card.owner:
+			if u == null or u.owner != card.owner or not engine._can_receive_stat_buff(u):
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
 			var val: int = maxi(1, int(card.meta.get("temple_momentum_grant", {}).get("value", 1)))
@@ -276,26 +280,26 @@ func execute_active(
 			}))
 			return {"handled": true, "events": events}
 
-		"ent_summon":
-			if card.active_used_this_turn or card.move_chances < 1 or card.attack_chances < 1:
+		"entwine_column":
+			if card.active_used_this_turn or card.move_chances < 1 or card.attack_chances < 1 or not engine.get_active_targets(card.id, active_id, 1).has(t1):
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
 			card.move_chances -= 1
 			card.attack_chances -= 1
+			var target_col: int = t1.y
 			var first_ent := true
 			for tr in GameEngine.ROWS:
-				for tc in GameEngine.COLS:
-					var b := engine.get_building_at(tr, tc)
-					if b != null and b.owner == card.owner and b.is_tree() and int(b.meta.get("tree_stage", 1)) >= 3 and engine.get_unit_at(tr, tc) == null:
-						var ent := CardData.create_ent(engine._alloc_id(), card.owner, b)
-						var summoner_owner: int = card.owner
-						var trigger_wave: bool = first_ent
-						first_ent = false
-						var ent_fn := func(eng: GameEngine, er: int, ec: int) -> Array[GameEvent]:
-							eng._grant_basic_actions(ent)
-							eng.set_card_at(er, ec, ent)
-							return [GameEvent.make(GameEvent.Type.SUMMON, {"player": summoner_owner, "card": ent, "r": er, "c": ec, "emerald_wave": trigger_wave})]
-						events.append_array(engine.execute_tribute_summon(b, tr, tc, summoner_owner, ent_fn, [], "", "ent_summon"))
+				var b := engine.get_building_at(tr, target_col)
+				if b != null and b.owner == card.owner and b.is_tree() and int(b.meta.get("tree_stage", 1)) >= 3 and engine.get_unit_at(tr, target_col) == null:
+					var ent := CardData.create_ent(engine._alloc_id(), card.owner, b)
+					var summoner_owner: int = card.owner
+					var trigger_wave: bool = first_ent
+					first_ent = false
+					var ent_fn := func(eng: GameEngine, er: int, ec: int) -> Array[GameEvent]:
+						eng._grant_basic_actions(ent)
+						eng.set_card_at(er, ec, ent)
+						return [GameEvent.make(GameEvent.Type.SUMMON, {"player": summoner_owner, "card": ent, "r": er, "c": ec, "fx_tag": "ent_summon", "emerald_wave": trigger_wave})]
+					events.append_array(engine.execute_tribute_summon(b, tr, target_col, summoner_owner, ent_fn, [], "", "ent_summon"))
 			return {"handled": true, "events": events}
 
 	return {"handled": false}

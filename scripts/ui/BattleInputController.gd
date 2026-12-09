@@ -468,10 +468,13 @@ func on_active_button_pressed(card_id: int, active_id: String, steps: int) -> vo
 	var valid1 := _battle.engine.get_active_targets(card_id, active_id, 1)
 	if valid1.is_empty():
 		return
-	var is_atk := active_id in ["hook_execute", "temple_enemy_return_grant", "spirit_sacrifice"]
+	var is_atk := active_id in ["hook_execute", "hook_grab", "temple_enemy_return_grant", "spirit_sacrifice"]
 	var hint := "대상을 클릭하세요 (우클릭: 취소)"
 	match active_id:
 		"hook_execute": hint = "처형할 적 대상을 클릭하세요 (우클릭: 취소)"
+		"hook_grab": hint = "당길 적 카드를 클릭하세요 (우클릭: 취소)"
+		"direct_dismantle": hint = "직접해체할 아군 고기를 클릭하세요 (우클릭: 취소)"
+		"entwine_column": hint = "엔트로 변환할 아군 고목 열을 클릭하세요 (우클릭: 취소)"
 		"dismantle": hint = "1단계: 해체할 아군 고기를 클릭하세요 (우클릭: 취소)"
 		"priest_spirit_summon": hint = "바람 정령을 소환할 사거리(8방) 칸을 클릭하세요 (우클릭: 취소)"
 		"priest_plant_seed": hint = "나무(씨앗)를 소환할 8방 빈 칸을 클릭하세요 (우클릭: 취소)"
@@ -548,6 +551,18 @@ func _handle_pending_target_click(cell: Vector2i) -> void:
 			var valid2 := _battle.engine.get_active_targets(cid, aid, 2)
 			var step2_hint := "2단계: 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)"
 			match aid:
+				"hook_grab":
+					step2_hint = "당길 빈칸을 클릭하세요 (우클릭: 취소)"
+					var found_grabber := _battle.engine.find_card_on_board(cid)
+					if not found_grabber.is_empty():
+						var gr: int = int(found_grabber["r"])
+						var gc: int = int(found_grabber["c"])
+						var filtered2: Array[Vector2i] = []
+						for v in valid2:
+							if (gr == cell.x and v.x == gr and v.y > mini(gc, cell.y) and v.y < maxi(gc, cell.y)) \
+								or (gc == cell.y and v.y == gc and v.x > mini(gr, cell.x) and v.x < maxi(gr, cell.x)):
+								filtered2.append(v)
+						valid2 = filtered2
 				"dismantle":
 					var found_src := _battle.engine.find_card_on_board(cid)
 					var d_stat := "atk"

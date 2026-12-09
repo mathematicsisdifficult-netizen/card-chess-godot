@@ -23,9 +23,11 @@ func _initialize() -> void:
 	_test_deck_exhaustion_rule()
 	_test_surrender_rule()
 	_test_slaughter_orc_mechanics()
+	_test_slaughter_has_no_turn_limit()
 	_test_treelord_elf_mechanics()
 	_test_treelord_elf_rework()
 	_test_rail_dwarf_mechanics()
+	_test_patch_balance_and_gimmicks()
 
 	print("Card Chess Rules Test Summary: %d passed, %d failed" % [passed, failed])
 	quit(0 if failed == 0 else 1)
@@ -270,14 +272,13 @@ func _test_slaughter_orc_mechanics() -> void:
 	_assert(specs.size() == 1 and specs[0]["id"] == "dismantle", "Wolf Butcher exposes dismantle active")
 	eng.execute_active(603, "dismantle", Vector2i(1, 1), Vector2i(2, 1))
 	_assert(eng.get_card_at(1, 1) == null, "Dismantled meat is destroyed")
-	_assert(db.atk == 7, "Wolf Butcher grants meat innate ATK permanently (3 + 4 = 7)")
+	_assert(db.atk == 6 and db.satiety_atk == 3, "Wolf Butcher grants meat current HP (3) to ATK permanently (3 + 3 = 6) and records satiety")
 
 	var trap := CardData._make_template("덫", CardData.Category.BUILDING, "slaughter_orc", 0, 1, 0, "", "statue", "", {"trap_retaliation_kill": true})
 	trap.id = 604
 	trap.owner = 2
 	eng.set_card_at(2, 2, trap)
 	db.attack_chances = 1
-	eng.slaughter_used_this_turn[1] = false
 	eng.attack_piece(601, 2, 2)
 	_assert(eng.get_card_at(2, 2) == null and eng.get_card_at(2, 1) == null, "Trap kills attacker on combat kill without spawning meat")
 
@@ -290,8 +291,9 @@ func _test_slaughter_orc_mechanics() -> void:
 	eng.execute_active(605, "promote")
 	var hero := eng.get_unit_at(0, 0)
 	_assert(hero != null and hero.is_hero() and hero.name == "갈고리 도살자", "Promoted into Hook Butcher")
+	_assert(hero.meta.get("slaughter", false), "Promoted Hook Butcher has slaughter passive")
 	_assert(hero.move_chances == 0 and hero.attack_chances == 0, "Hero cannot act on summon turn")
-	_assert(butcher.max_hp == 5, "Hero aura grants ally max_hp +2 (3 -> 5)")
+	_assert(butcher.max_hp == 3, "Hook Butcher no longer grants hero_maxhp_aura")
 
 	eng.turn_number = 3
 	eng.current_player = 1
@@ -300,10 +302,61 @@ func _test_slaughter_orc_mechanics() -> void:
 	target_e.id = 606
 	target_e.owner = 2
 	eng.set_card_at(0, 3, target_e)
-	var htargets := eng.get_active_targets(hero.id, "hook_execute", 1)
-	_assert(htargets.has(Vector2i(0, 3)), "Hook Execute targets clear-line enemy with hp+def <= atk")
-	eng.execute_active(hero.id, "hook_execute", Vector2i(0, 3))
-	_assert(eng.get_card_at(0, 3) == null, "Hook Execute destroys target")
+	var htargets := eng.get_active_targets(hero.id, "hook_grab", 1)
+	_assert(htargets.has(Vector2i(0, 3)), "Hook Grab targets clear-line non-coexisting enemy")
+	eng.execute_active(hero.id, "hook_grab", Vector2i(0, 3), Vector2i(0, 1))
+	_assert(eng.get_unit_at(0, 1) == target_e and eng.get_unit_at(0, 3) == null, "Hook Grab pulls target to empty cell between grabber and target")
+
+
+func _test_slaughter_has_no_turn_limit() -> void:
+	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
+
+	# 일반 도살 유닛도 같은 턴에 여러 번 도살 가능
+	var eng := GameEngine.new()
+	eng.start_new_game("slaughter_orc", "treelord_elf")
+	eng.phase = GameEngine.Phase.PLAY
+	var killer: CardData = db.create_card_instance("orc_double_blade", 930, 1)
+	eng._grant_basic_actions(killer)
+	killer.attack_chances = 2
+	eng.set_card_at(2, 1, killer)
+
+	var victim1: CardData = db.create_card_instance("orc_double_blade", 931, 2)
+	victim1.hp = 1
+	eng.set_card_at(1, 1, victim1)
+	eng.attack_piece(killer.id, 1, 1)
+	var meat1 := eng.get_building_at(1, 1)
+	_assert(meat1 != null and meat1.is_meat() and meat1.owner == 1, "Regular slaughter spawns Meat on first combat kill")
+
+	var victim2: CardData = db.create_card_instance("orc_hook_thrower", 932, 2)
+	victim2.hp = 1
+	eng.set_card_at(2, 0, victim2)
+	eng.attack_piece(killer.id, 2, 0)
+	var meat2 := eng.get_building_at(2, 0)
+	_assert(meat2 != null and meat2.is_meat() and meat2.owner == 1, "Regular slaughter spawns Meat on second combat kill in the same turn")
+
+	# 갈고리 도살자도 동일하게 턴 제한 없이 도살
+	var hero_eng := GameEngine.new()
+	hero_eng.start_new_game("slaughter_orc", "treelord_elf")
+	hero_eng.phase = GameEngine.Phase.PLAY
+	var hero: CardData = db.create_card_instance("orc_hook_butcher", 933, 1)
+	hero_eng._grant_basic_actions(hero)
+	hero.attack_chances = 2
+	hero_eng.set_card_at(2, 1, hero)
+	_assert(bool(hero.meta.get("slaughter", false)), "Hook Butcher has slaughter passive")
+
+	var hero_victim1: CardData = db.create_card_instance("orc_double_blade", 934, 2)
+	hero_victim1.hp = 1
+	hero_eng.set_card_at(1, 1, hero_victim1)
+	hero_eng.attack_piece(hero.id, 1, 1)
+	var hero_meat1 := hero_eng.get_building_at(1, 1)
+	_assert(hero_meat1 != null and hero_meat1.is_meat() and hero_meat1.owner == 1, "Hook Butcher slaughter spawns Meat on first combat kill")
+
+	var hero_victim2: CardData = db.create_card_instance("orc_hook_thrower", 935, 2)
+	hero_victim2.hp = 1
+	hero_eng.set_card_at(2, 0, hero_victim2)
+	hero_eng.attack_piece(hero.id, 2, 0)
+	var hero_meat2 := hero_eng.get_building_at(2, 0)
+	_assert(hero_meat2 != null and hero_meat2.is_meat() and hero_meat2.owner == 1, "Hook Butcher slaughter spawns Meat on second combat kill in the same turn")
 
 
 func _test_treelord_elf_mechanics() -> void:
@@ -366,17 +419,17 @@ func _test_treelord_elf_mechanics() -> void:
 	var entlord := eng.get_unit_at(0, 0)
 	_assert(entlord != null and entlord.name == "엔트로드", "Treelord Elf promotes into Entlord")
 
-	# 턴 종료 시 고목(2,0) ATK+1 / 최대HP+1 (0/3 -> 1/4)
+	# 턴 종료 후 다음 P1 턴 시작 시 엔트로드 행(0행) 빈 칸에 씨앗 소환 + 고목(2,0) 스탯 3/3/0 유지
 	eng.end_turn()
 	var mature := eng.get_building_at(2, 0)
-	_assert(mature.atk == 1 and mature.max_hp == 4 and mature.hp == 4, "Entlord Forest Lord buffs mature tree at turn end")
+	_assert(mature.atk == 3 and mature.max_hp == 3 and mature.hp == 3 and mature.defense == 0, "Mature tree has 3/3/0 stats")
 
-	# 다음 P1 턴에 엔트 소환 발동 -> 고목이 엔트(전사, 귀환)로 변환
+	# 다음 P1 턴에 움직여라(entwine_column) 발동 -> 지정 열 고목이 엔트(전사, 귀환)로 변환
 	eng.end_turn()
 	eng.phase = GameEngine.Phase.PLAY
-	eng.execute_active(entlord.id, "ent_summon")
+	eng.execute_active(entlord.id, "entwine_column", Vector2i(2, 0))
 	var ent := eng.get_unit_at(2, 0)
-	_assert(ent != null and ent.name == "엔트" and bool(ent.meta.get("return", false)), "Ent Summon converts mature tree into Ent with Return")
+	_assert(ent != null and ent.name == "엔트" and ent.atk == 3 and ent.hp == 3 and ent.defense == 0 and bool(ent.meta.get("return", false)), "Entwine Column converts mature tree into Ent with inherited 3/3/0 and Return")
 
 
 func _test_rail_dwarf_mechanics() -> void:
@@ -789,3 +842,199 @@ func _test_treelord_elf_rework() -> void:
 	_assert(not st_eng.has_pending_turn_start_beams(), "Pending beam cleared after resolution")
 	_assert(sun_t.hp == 3 and ally_u_co.hp == 2, "Sun Temple beam heals BOTH coexisting ally building and unit by 1")
 	_assert(en_b.hp == 3 and en_u.hp == 2, "Sun Temple beam damages BOTH coexisting enemy building and unit by 1")
+
+
+func _test_patch_balance_and_gimmicks() -> void:
+	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
+
+	# 1) 엔트로드 스탯 0/5/0 + 아군 턴 시작 씨앗(1단계) 소환 (같은 행 빈칸만, 공존칸 제외)
+	var eng1 := GameEngine.new()
+	eng1.start_new_game("treelord_elf", "slaughter_orc")
+	eng1.phase = GameEngine.Phase.PLAY
+	var entlord: CardData = db.create_card_instance("elf_entlord", 901, 1)
+	_assert(entlord.atk == 0 and entlord.hp == 5 and entlord.defense == 0, "Entlord stats are 0/5/0")
+	eng1.set_card_at(1, 0, entlord)
+	var blocker := CardData._make_template("차단", CardData.Category.BUILDING, "treelord_elf", 0, 2, 0, "", "statue", "", {"allows_unit_coexist": true, "coexist_mode": "housing"})
+	blocker.id = 902
+	blocker.owner = 1
+	eng1.set_card_at(1, 2, blocker)
+	var blocker_u := CardData._make_template("탑승", CardData.Category.UNIT, "treelord_elf", 1, 2, 0, "warrior", "", "")
+	blocker_u.id = 903
+	blocker_u.owner = 1
+	eng1.set_card_at(1, 2, blocker_u)
+	eng1.end_turn() # P1 end -> P2 turn
+	eng1.end_turn() # P2 end -> P1 turn start
+	var s1 := eng1.get_building_at(1, 1)
+	var s3 := eng1.get_building_at(1, 3)
+	_assert(s1 != null and s1.is_tree() and int(s1.meta.get("tree_stage", 0)) == 1, "Make it green spawns stage 1 seed on empty row cell (1,1)")
+	_assert(s3 != null and s3.is_tree() and int(s3.meta.get("tree_stage", 0)) == 1, "Make it green spawns stage 1 seed on empty row cell (1,3)")
+	_assert(eng1.get_building_at(1, 2) == blocker and eng1.get_unit_at(1, 2) == blocker_u, "Make it green skips coexisting cell")
+	_assert(eng1.get_building_at(0, 1) == null, "Make it green only spawns on Entlord row")
+
+	# 2) 움직여라(entwine_column): 열 고목 -> 엔트(3/3/0) 변환, 공존 고목 제외
+	eng1.phase = GameEngine.Phase.PLAY
+	var t_free := CardData.create_plain_tree(904, 1, 3)
+	var t_coex := CardData.create_plain_tree(905, 1, 3)
+	var t_unit := CardData._make_template("숲의 사제", CardData.Category.UNIT, "treelord_elf", 0, 3, 0, "mage", "", "")
+	t_unit.id = 906
+	t_unit.owner = 1
+	eng1.set_card_at(2, 3, t_free)
+	eng1.set_card_at(3, 3, t_coex)
+	eng1.set_card_at(3, 3, t_unit)
+	eng1.execute_active(901, "entwine_column", Vector2i(2, 3))
+	var spawned_ent := eng1.get_unit_at(2, 3)
+	_assert(spawned_ent != null and spawned_ent.name == "엔트" and spawned_ent.atk == 3 and spawned_ent.hp == 3 and spawned_ent.defense == 0, "Entwine converts column mature tree to Ent 3/3/0")
+	_assert(eng1.get_building_at(3, 3) == t_coex and eng1.get_unit_at(3, 3) == t_unit, "Entwine skips coexisting mature tree in same column")
+
+	# 3) 마법사 배지 계산: 이동 전 1, 이동 후 0 (active_used_this_turn 무관)
+	var mage: CardData = db.create_card_instance("elf_forest_priest", 907, 1)
+	mage.move_chances = 1
+	mage.attack_chances = 1
+	var tok := BoardToken.new()
+	tok.setup(mage, Vector2i(3, 0))
+	tok._ready()
+	tok.refresh(true, false, 1, -1, 1)
+	_assert(tok._action_badge.visible and tok._action_badge.text == "1", "Mage badge shows 1 before move")
+	mage.move_chances = 0
+	tok.refresh(true, false, 1, -1, 1)
+	_assert(tok._action_badge.visible and tok._action_badge.text == "0", "Mage badge shows 0 after move")
+	tok.free()
+
+	# 4) 고기 HP 3 생성, 매 턴 종료 -1, 0이면 파괴
+	var eng2 := GameEngine.new()
+	eng2.start_new_game("slaughter_orc", "treelord_elf")
+	eng2.phase = GameEngine.Phase.PLAY
+	var victim := CardData._make_template("피해자", CardData.Category.UNIT, "treelord_elf", 2, 5, 0, "warrior", "", "")
+	var meat := CardData.create_meat(910, 1, victim)
+	_assert(meat.hp == 3 and meat.max_hp == 3, "Meat always spawns with HP 3")
+	eng2.set_card_at(2, 0, meat)
+	eng2.end_turn()
+	_assert(meat.hp == 2, "Meat loses 1 HP at end of turn 1")
+	eng2.end_turn()
+	_assert(meat.hp == 1, "Meat loses 1 HP at end of turn 2")
+	eng2.end_turn()
+	_assert(eng2.get_building_at(2, 0) == null, "Meat is destroyed when HP reaches 0")
+
+	# 5) 해체 턴 제한 없음, 현재 HP 기준 버프, 포만감 기록 + 포만감 감소/파괴/버프 차단
+	var eng3 := GameEngine.new()
+	eng3.start_new_game("slaughter_orc", "treelord_elf")
+	eng3.phase = GameEngine.Phase.PLAY
+	var w_butcher: CardData = db.create_card_instance("orc_wolf_butcher", 920, 1)
+	var p_butcher: CardData = db.create_card_instance("orc_pig_butcher", 921, 1)
+	var ally1: CardData = db.create_card_instance("orc_double_blade", 922, 1)
+	var ally2: CardData = db.create_card_instance("orc_wolf_hunter", 923, 1)
+	var m1 := CardData.create_meat(924, 1, victim)
+	m1.hp = 2
+	var m2 := CardData.create_meat(925, 1, victim)
+	m2.hp = 1
+	eng3.set_card_at(3, 0, w_butcher)
+	eng3.set_card_at(3, 1, p_butcher)
+	eng3.set_card_at(2, 0, ally1)
+	eng3.set_card_at(2, 1, ally2)
+	eng3.set_card_at(1, 0, m1)
+	eng3.set_card_at(1, 1, m2)
+	eng3.execute_active(920, "dismantle", Vector2i(1, 0), Vector2i(2, 0))
+	_assert(ally1.atk == 5 and ally1.satiety_atk == 2, "Wolf Butcher uses meat current HP (2) and records satiety_atk")
+	# 같은 푸줏간을 같은 턴에 또 사용 가능 (턴 제한 없음)
+	var m3 := CardData.create_meat(926, 1, victim)
+	m3.hp = 1
+	eng3.set_card_at(1, 2, m3)
+	_assert(not eng3.get_active_targets(920, "dismantle", 2).has(Vector2i(2, 0)), "Satiated unit cannot be targeted by dismantle")
+	eng3.execute_active(920, "dismantle", Vector2i(1, 2), Vector2i(2, 1))
+	_assert(ally2.atk == 1 and ally2.satiety_atk == 1, "Same butcher can dismantle multiple times per turn")
+	# 포만감 HP 우선 감소 + 포만감 상태여도 기동(+2) 임시 ATK는 정상 적용
+	var ally3 := CardData._make_template("기수테스트", CardData.Category.UNIT, "slaughter_orc", 1, 2, 0, "warrior", "", "", {"momentum": 2})
+	ally3.id = 927
+	ally3.owner = 1
+	eng3.set_card_at(2, 2, ally3)
+	eng3._grant_basic_actions(ally3)
+	eng3.execute_active(921, "dismantle", Vector2i(1, 1), Vector2i(2, 2))
+	_assert(ally3.max_hp == 3 and ally3.hp == 3 and ally3.satiety_hp == 1, "Pig Butcher buffs max_hp/hp and records satiety_hp")
+	eng3.move_piece(927, 2, 3)
+	_assert(ally3.temp_atk == 2 and ally3.get_effective_atk() == 3, "Satiated unit still gains momentum temp_atk (+2)")
+	ally3.satiety_atk = 1
+	ally3.atk = 2
+	eng3.end_turn()
+	_assert(ally3.satiety_hp == 0 and ally3.satiety_atk == 1 and ally3.max_hp == 2 and ally3.hp == 2, "Satiety decrements satiety_hp before satiety_atk")
+	eng3.end_turn()
+	_assert(ally3.satiety_atk == 0 and ally3.atk == 1, "Satiety decrements satiety_atk after satiety_hp is 0")
+	# HP 포만감으로 HP 0 도달 시 파괴
+	var fragile := CardData._make_template("약골", CardData.Category.UNIT, "slaughter_orc", 1, 1, 0, "warrior", "", "")
+	fragile.id = 928
+	fragile.owner = 1
+	fragile.satiety_hp = 1
+	eng3.set_card_at(0, 3, fragile)
+	eng3.end_turn()
+	_assert(eng3.get_unit_at(0, 3) == null, "Unit is destroyed when satiety_hp tick reduces HP to 0")
+
+	# 6) 쌍날 전사 전투 처치 시 공격기회 +1 (턴당 최대 1회 발동 → 최대 2번 공격)
+	var eng4 := GameEngine.new()
+	eng4.start_new_game("slaughter_orc", "treelord_elf")
+	eng4.phase = GameEngine.Phase.PLAY
+	var dbl: CardData = db.create_card_instance("orc_double_blade", 930, 1)
+	eng4._grant_basic_actions(dbl)
+	var weak_e := CardData._make_template("적이", CardData.Category.UNIT, "treelord_elf", 0, 2, 0, "warrior", "", "")
+	weak_e.id = 931
+	weak_e.owner = 2
+	var weak_e2 := CardData._make_template("적이2", CardData.Category.UNIT, "treelord_elf", 0, 2, 0, "warrior", "", "")
+	weak_e2.id = 932
+	weak_e2.owner = 2
+	eng4.set_card_at(2, 1, dbl)
+	eng4.set_card_at(1, 1, weak_e)
+	eng4.set_card_at(2, 2, weak_e2)
+	eng4.attack_piece(930, 1, 1)
+	_assert(dbl.attack_chances == 1, "Double Blade regains 1 attack_chance on first combat kill")
+	eng4.attack_piece(930, 2, 2)
+	_assert(dbl.attack_chances == 0, "Double Blade on-kill attack_chance triggers at most once per turn (max 2 attacks)")
+
+	# 7) 그랩 step1/step2 제한, 당김 방향만 허용, 비공존 대상만, 최종 위치 유지
+	var eng5 := GameEngine.new()
+	eng5.start_new_game("slaughter_orc", "treelord_elf")
+	eng5.phase = GameEngine.Phase.PLAY
+	var thrower: CardData = db.create_card_instance("orc_hook_thrower", 940, 1)
+	_assert(thrower.atk == 1 and thrower.hp == 2 and thrower.behavior == "archer" and bool(thrower.meta.get("hook_grab", false)), "Hook Thrower stats 1/2/0 archer with hook_grab")
+	eng5._grant_basic_actions(thrower)
+	eng5.set_card_at(3, 0, thrower)
+	var e_open := CardData._make_template("적오픈", CardData.Category.UNIT, "treelord_elf", 1, 3, 0, "warrior", "", "")
+	e_open.id = 941
+	e_open.owner = 2
+	eng5.set_card_at(0, 0, e_open)
+	var e_coex_b := CardData._make_template("사원", CardData.Category.BUILDING, "treelord_elf", 3, 4, 0, "", "statue", "", {"allows_unit_coexist": true, "coexist_mode": "housing"})
+	e_coex_b.id = 942
+	e_coex_b.owner = 2
+	var e_coex_u := CardData._make_template("적공존", CardData.Category.UNIT, "treelord_elf", 1, 3, 0, "warrior", "", "")
+	e_coex_u.id = 943
+	e_coex_u.owner = 2
+	eng5.set_card_at(3, 3, e_coex_b)
+	eng5.set_card_at(3, 3, e_coex_u)
+	# 중간 칸 막힘(2,0)이 있어도 목적지(1,0)가 비어있으면 그랩 가능
+	var mid_blk := CardData._make_template("중간", CardData.Category.UNIT, "treelord_elf", 0, 2, 0, "warrior", "", "")
+	mid_blk.id = 944
+	mid_blk.owner = 1
+	eng5.set_card_at(2, 0, mid_blk)
+	var g1 := eng5.get_active_targets(940, "hook_grab", 1)
+	var g2 := eng5.get_active_targets(940, "hook_grab", 2)
+	_assert(g1.has(Vector2i(0, 0)) and not g1.has(Vector2i(3, 3)), "Hook Grab targets non-coexisting enemy only")
+	_assert(g2.has(Vector2i(1, 0)) and not g2.has(Vector2i(2, 0)), "Hook Grab step2 only allows empty cells between grabber and target")
+	eng5.execute_active(940, "hook_grab", Vector2i(0, 0), Vector2i(1, 0))
+	_assert(eng5.get_unit_at(1, 0) == e_open and eng5.get_unit_at(0, 0) == null and thrower.attack_chances == 0, "Hook Grab moves target to destination and consumes 1 attack_chance")
+
+	# 8) 직접해체: 오라 범위, 사거리, 1턴 1회, 무소모, ATK+HP 동시 획득
+	var eng6 := GameEngine.new()
+	eng6.start_new_game("slaughter_orc", "treelord_elf")
+	eng6.phase = GameEngine.Phase.PLAY
+	var hb: CardData = db.create_card_instance("orc_hook_butcher", 950, 1)
+	var archer_u: CardData = db.create_card_instance("orc_hook_thrower", 951, 1)
+	var m_diag := CardData.create_meat(952, 1, victim)
+	m_diag.hp = 2
+	eng6._grant_basic_actions(hb)
+	eng6._grant_basic_actions(archer_u)
+	eng6.set_card_at(3, 0, hb)
+	eng6.set_card_at(2, 1, archer_u)
+	eng6.set_card_at(1, 2, m_diag)
+	var dd_targets := eng6.get_active_targets(951, "direct_dismantle", 1)
+	_assert(dd_targets.has(Vector2i(1, 2)), "Direct Dismantle respects archer 8-dir attack range")
+	eng6.execute_active(951, "direct_dismantle", Vector2i(1, 2))
+	_assert(archer_u.atk == 3 and archer_u.max_hp == 4 and archer_u.hp == 4 and archer_u.satiety_atk == 2 and archer_u.satiety_hp == 2, "Direct Dismantle grants both ATK and HP +meat.hp and records satiety")
+	_assert(archer_u.move_chances == 1 and archer_u.attack_chances == 1 and not archer_u.active_used_this_turn, "Direct Dismantle consumes no move/attack/active")
+	_assert(archer_u.direct_dismantle_used_this_turn, "Direct Dismantle is once per turn per unit")

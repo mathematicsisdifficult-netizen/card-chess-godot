@@ -31,7 +31,6 @@ var phase: Phase = Phase.DRAW
 var winner: int = 0
 var is_game_over: bool = false
 var exhaustion_final_turn: bool = false
-var slaughter_used_this_turn := {1: false, 2: false}
 var hero_promoted := {1: false, 2: false}
 var pending_turn_start_beams: Array[int] = [] # 턴 시작 태양 사원 광선 발사 대기 카드 ID 목록
 
@@ -64,7 +63,6 @@ func clone_state() -> GameEngine:
 	copy.winner = winner
 	copy.is_game_over = is_game_over
 	copy.exhaustion_final_turn = exhaustion_final_turn
-	copy.slaughter_used_this_turn = slaughter_used_this_turn.duplicate()
 	copy.hero_promoted = hero_promoted.duplicate()
 	copy.pending_turn_start_beams = pending_turn_start_beams.duplicate()
 	copy.races = races.duplicate()
@@ -124,7 +122,6 @@ func start_new_game_with_decks(
 	winner = 0
 	is_game_over = false
 	exhaustion_final_turn = false
-	slaughter_used_this_turn = {1: false, 2: false}
 	hero_promoted = {1: false, 2: false}
 	pending_turn_start_beams.clear()
 	races = {1: p1_race, 2: p2_race}
@@ -389,6 +386,7 @@ func find_card_in_hand(player: int, card_id: int) -> CardData:
 func _grant_basic_actions(card: CardData) -> void:
 	card.moved_this_turn = false
 	card.active_used_this_turn = false
+	card.direct_dismantle_used_this_turn = false
 	card.track_switched_this_turn = false
 	if card.hero_summon_lock_turn == turn_number:
 		card.move_chances = 0
@@ -458,6 +456,12 @@ func _count_ally_cards_with_meta(player: int, meta_key: String) -> int:
 	return cnt
 
 
+func _can_receive_stat_buff(card: CardData) -> bool:
+	if card == null:
+		return false
+	return (card.satiety_atk + card.satiety_hp) <= 0
+
+
 func _sync_hero_auras() -> void:
 	for p in [1, 2]:
 		var aura_bonus: int = 0
@@ -481,7 +485,7 @@ func _sync_hero_auras() -> void:
 						continue
 					var target_bonus: int = 0 if int(card.meta.get("hero_maxhp_aura", 0)) > 0 else aura_bonus
 					var diff: int = target_bonus - card.hero_aura_hp_bonus
-					if diff != 0:
+					if diff != 0 and (diff < 0 or _can_receive_stat_buff(card)):
 						card.max_hp = maxi(1, card.max_hp + diff)
 						card.hp = mini(card.hp, card.max_hp)
 						card.hero_aura_hp_bonus = target_bonus
@@ -490,13 +494,13 @@ func _sync_hero_auras() -> void:
 					if card.is_train():
 						var want_atk: int = fuel_atk_count if card.track_axis == "vertical" else 0
 						var diff_atk: int = want_atk - card.track_atk_aura
-						if diff_atk != 0:
+						if diff_atk != 0 and (diff_atk < 0 or _can_receive_stat_buff(card)):
 							card.atk = maxi(0, card.atk + diff_atk)
 							card.track_atk_aura = want_atk
 
 						var want_def_bonus: int = maint_def_count if card.track_axis == "horizontal" else 0
 						var diff_def: int = want_def_bonus - card.maintenance_def_bonus
-						if diff_def > 0:
+						if diff_def > 0 and _can_receive_stat_buff(card):
 							# 같은 턴에 방어가 깨졌으면 재생하지 않음 (무한 재생 방지)
 							if card.maintenance_def_broken_turn != turn_number:
 								card.defense += diff_def
@@ -961,6 +965,22 @@ func _destroy_card_directly(
 				"r": int(atk_pos["r"]), "c": int(atk_pos["c"]),
 			}))
 
+	# 쌍날 전사 패시브: 전투 처치 시 공격기회 +N (턴당 최대 1회 발동)
+	var kill_atk_bonus_events: Array[GameEvent] = []
+	if is_combat_kill and attacker != null and target.owner != attacker.owner \
+		and int(attacker.meta.get("on_kill_gain_attack_chance", 0)) > 0 \
+		and int(attacker.meta.get("on_kill_attack_used_turn", -1)) != turn_number:
+		var atk_pos2 := find_card_on_board(attacker.id)
+		if not atk_pos2.is_empty():
+			attacker.meta["on_kill_attack_used_turn"] = turn_number
+			var atk_bonus: int = maxi(0, int(attacker.meta.get("on_kill_gain_attack_chance", 0)))
+			attacker.attack_chances += atk_bonus
+			kill_atk_bonus_events.append(GameEvent.make(GameEvent.Type.BUFF, {
+				"card": attacker, "stat": "attack_chances", "amount": atk_bonus,
+				"source": "double_blade_kill",
+				"r": int(atk_pos2["r"]), "c": int(atk_pos2["c"]),
+			}))
+
 	# 빈 칸이 필요한 패시브 후보는 현재 칸 상태 기준으로 필터링
 	var eligible_cands: Array[Dictionary] = []
 	var cell_empty_now := is_cell_empty(r, c)
@@ -985,6 +1005,8 @@ func _destroy_card_directly(
 	events.append(GameEvent.make(GameEvent.Type.DESTROY, {"card": target, "r": r, "c": c, "fx_tag": destroy_fx}))
 	if not demolition_move_bonus_events.is_empty():
 		events.append_array(demolition_move_bonus_events)
+	if not kill_atk_bonus_events.is_empty():
+		events.append_array(kill_atk_bonus_events)
 
 	# 2) 공존 붕괴: 건물이 파괴되면 수용되어 있던 내부 유닛도 함께 파괴
 	if target.category == CardData.Category.BUILDING:
@@ -1153,18 +1175,39 @@ func end_turn() -> Array[GameEvent]:
 	if is_game_over:
 		return events
 
-	# 엔트로드 패시브: 턴 종료 시 아군 고목 나무 전체 ATK+1 / 최대HP+1
-	if _has_ally_card_with_meta(current_player, "forest_lord"):
-		for r in ROWS:
-			for c in COLS:
-				var b := get_building_at(r, c)
-				if b != null and b.owner == current_player and b.is_tree() and int(b.meta.get("tree_stage", 1)) >= 3:
-					b.atk += 1
-					b.max_hp += 1
-					b.hp += 1
-					events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": b, "stat": "max_hp", "amount": 1, "r": r, "c": c}))
+	# 턴 종료 틱 1) 고기 신선도 및 포만감 틱 (모든 플레이어 턴 종료마다 1틱)
+	for r in ROWS:
+		for c in COLS:
+			var meat_b := get_building_at(r, c)
+			if meat_b != null and meat_b.is_meat():
+				meat_b.hp -= 1
+				if meat_b.hp <= 0:
+					var m_killer: int = 2 if meat_b.owner == 1 else 1
+					events.append_array(_destroy_card_directly(meat_b, r, c, m_killer, false, null))
+				else:
+					events.append(GameEvent.make(GameEvent.Type.BUFF, {
+						"card": meat_b, "stat": "freshness", "amount": -1, "r": r, "c": c,
+					}))
+			var sat_u := get_unit_at(r, c)
+			if sat_u != null and (sat_u.satiety_atk + sat_u.satiety_hp) > 0:
+				if sat_u.satiety_hp > 0:
+					sat_u.satiety_hp -= 1
+					sat_u.max_hp = maxi(1, sat_u.max_hp - 1)
+					sat_u.hp = maxi(0, sat_u.hp - 1)
+					sat_u.hp = mini(sat_u.hp, sat_u.max_hp)
+					events.append(GameEvent.make(GameEvent.Type.BUFF, {
+						"card": sat_u, "stat": "satiety_hp", "amount": -1, "r": r, "c": c,
+					}))
+					if sat_u.hp <= 0:
+						events.append_array(_destroy_card_directly(sat_u, r, c, sat_u.owner, false, null))
+				elif sat_u.satiety_atk > 0:
+					sat_u.satiety_atk -= 1
+					sat_u.atk = maxi(0, sat_u.atk - 1)
+					events.append(GameEvent.make(GameEvent.Type.BUFF, {
+						"card": sat_u, "stat": "satiety_atk", "amount": -1, "r": r, "c": c,
+					}))
 
-	# 턴 종료 틱(모든 플레이어 턴 공통): 천둥 DoT (매 턴 종료 시 마법 피해 1, 대상 처치 시 종료)
+	# 턴 종료 틱 2) 천둥 DoT (매 턴 종료 시 마법 피해 1, 대상 처치 시 종료)
 	for r in ROWS:
 		for c in COLS:
 			var cards_here := get_cards_at(r, c)
@@ -1212,7 +1255,6 @@ func end_turn() -> Array[GameEvent]:
 
 	turn_number += 1
 	current_player = 2 if current_player == 1 else 1
-	slaughter_used_this_turn[current_player] = false
 
 	# 폭주 열차 패시브: 매 아군 턴 시작 시 모든 아군 열차 속력 +1
 	var speed_aura: int = 0
@@ -1225,7 +1267,7 @@ func end_turn() -> Array[GameEvent]:
 		for r in ROWS:
 			for c in COLS:
 				var u := get_unit_at(r, c)
-				if u != null and u.owner == current_player and u.is_train():
+				if u != null and u.owner == current_player and u.is_train() and _can_receive_stat_buff(u):
 					u.speed += speed_aura
 					events.append(GameEvent.make(GameEvent.Type.BUFF, {"card": u, "stat": "speed", "amount": speed_aura, "r": r, "c": c}))
 
@@ -1240,6 +1282,30 @@ func end_turn() -> Array[GameEvent]:
 				var next_stage := int(b.meta.get("tree_stage", 1)) + 1
 				b.set_tree_stage(next_stage)
 				events.append(GameEvent.make(GameEvent.Type.GROW, {"card": b, "stage": next_stage, "r": r, "c": c}))
+
+	# 엔트로드 패시브(make it green): 아군 턴 시작 시 같은 행의 모든 빈 칸에 1단계 씨앗 소환
+	for r in ROWS:
+		var has_seed_lord := false
+		for c in COLS:
+			for occ in get_cards_at(r, c):
+				if occ.owner == current_player and bool(occ.meta.get("forest_seed_passive", false)):
+					has_seed_lord = true
+					break
+			if has_seed_lord:
+				break
+		if has_seed_lord:
+			for c in COLS:
+				if is_cell_empty(r, c):
+					var seed_tree := CardData.create_plain_tree(_alloc_id(), current_player, 1)
+					set_card_at(r, c, seed_tree)
+					events.append(GameEvent.make(GameEvent.Type.SUMMON, {
+						"player": current_player,
+						"card": seed_tree,
+						"r": r,
+						"c": c,
+						"source": "make_it_green",
+						"is_tree_seed": true,
+					}))
 
 	# 새 턴 소유자 기물 기본행동력 지급 + 태양 사원 턴 시작 광선 대기열 수집
 	pending_turn_start_beams.clear()

@@ -29,6 +29,8 @@ var _atk_lbl: Label
 var _hp_lbl: Label
 var _def_lbl: Label
 var _spd_lbl: Label
+var _action_badge: Label
+var _satiety_lbl: Label
 var _move_dot: ActionPip
 var _atk_dot: ActionPip
 var _track_arrow_up: TrackArrow
@@ -183,6 +185,16 @@ func _build_nodes() -> void:
 	_def_lbl.position = Vector2(TOKEN_SIZE.x - 24, -4)
 	add_child(_def_lbl)
 
+	_action_badge = _make_badge(Color(0.52, 0.20, 0.88), Color(0.88, 0.68, 1.0), 7)
+	_action_badge.position = Vector2(-5, -4)
+	_action_badge.visible = false
+	add_child(_action_badge)
+
+	_satiety_lbl = _make_badge(Color(0.84, 0.16, 0.20), Color(1.0, 0.68, 0.64), 7)
+	_satiety_lbl.position = Vector2(-5, -4)
+	_satiety_lbl.visible = false
+	add_child(_satiety_lbl)
+
 	# 5) 공존 상태 장식 데칼 (80x24 Control self draw)
 	_coexist_ribbon = CoexistDecal.new()
 	_coexist_ribbon.position = Vector2(6, -12)
@@ -334,6 +346,9 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 			_spd_lbl.text = str(shown_spd)
 			var base_spd: int = int(card_data.meta.get("speed", 0))
 			_spd_lbl.add_theme_color_override("font_color", Color(0.72, 1.0, 0.94) if shown_spd > base_spd else Color.WHITE)
+
+	_refresh_action_badge()
+	_refresh_satiety_badge()
 
 	# 오라 & 행동력 도트
 	var can_act_now := is_current_players_turn and card_data.owner == active_player and (card_data.can_act() or has_active_effect)
@@ -868,3 +883,24 @@ class ActionPip extends Control:
 		var facet := PackedVector2Array([c + Vector2(0, -5.0), c + Vector2(5.0, 0), c])
 		draw_colored_polygon(facet, light)
 		draw_circle(c + Vector2(-1.6, -2.0), 1.4, Color(1.0, 1.0, 1.0, 0.95))
+
+
+func _refresh_action_badge() -> void:
+	if _action_badge == null or card_data == null:
+		return
+	var is_mage := card_data.category == CardData.Category.UNIT and card_data.behavior == "mage"
+	_action_badge.visible = is_mage
+	if is_mage:
+		var full := card_data.move_chances >= 1 and card_data.attack_chances >= 1
+		_action_badge.text = "1" if full else "0"
+		_action_badge.add_theme_color_override("font_color", Color.WHITE if full else Color(0.76, 0.68, 0.88))
+
+
+func _refresh_satiety_badge() -> void:
+	if _satiety_lbl == null or card_data == null:
+		return
+	var sat_total: int = card_data.satiety_atk + card_data.satiety_hp
+	_satiety_lbl.visible = sat_total > 0
+	if sat_total > 0:
+		_satiety_lbl.text = str(sat_total)
+		_satiety_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.82))

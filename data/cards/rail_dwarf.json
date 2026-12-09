@@ -55,7 +55,7 @@
         "switch_track": true,
         "express_train": true
       },
-      "art_path": "res://assets/cards/dwarf_blade_tank.png",
+      "art_path": "res://assets/cards/dwarf_express_train.png",
       "collectible": true
     },
     {
@@ -113,7 +113,7 @@
         "fuel_speed_aura": 1,
         "fuel_extra_action": 1
       },
-      "art_path": "res://assets/cards/dwarf_chief_mechanic.png",
+      "art_path": "res://assets/cards/dwarf_fuel_base.png",
       "collectible": true
     },
     {
@@ -148,7 +148,7 @@
         "magic_type": "normal",
         "spell_kind": "demolish_building"
       },
-      "art_path": "res://assets/cards/dwarf_blade_tank.png",
+      "art_path": "res://assets/cards/dwarf_demolish.png",
       "collectible": true
     },
     {

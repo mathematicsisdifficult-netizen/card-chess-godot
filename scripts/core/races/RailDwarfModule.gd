@@ -230,7 +230,7 @@ func execute_active(
 				return {"handled": true, "events": events}
 			var deb := engine.get_building_at(t1.x, t1.y)
 			var ally := engine.get_unit_at(t2.x, t2.y)
-			if deb == null or ally == null:
+			if deb == null or ally == null or not engine._can_receive_stat_buff(ally):
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
 			var val: int = int(card.meta.get("maintenance_buff", 3))
@@ -248,7 +248,7 @@ func execute_active(
 				return {"handled": true, "events": events}
 			var deb := engine.get_building_at(t1.x, t1.y)
 			var ally := engine.get_unit_at(t2.x, t2.y)
-			if deb == null or ally == null:
+			if deb == null or ally == null or not engine._can_receive_stat_buff(ally):
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
 			var val: int = int(card.meta.get("fuel_extra_action", 1))

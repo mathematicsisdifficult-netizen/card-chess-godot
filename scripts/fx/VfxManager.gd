@@ -1073,31 +1073,44 @@ func play_fang_bite(global_pos: Vector2) -> void:
 
 ## 갈고리 처형: 녹슨 갈고리 발사 → 톱니 감기는 소리와 함께 끌어당김 → 붉은 물감 잔상 + 푸슉!
 func play_hook_execute(from_global: Vector2, to_global: Vector2, target_token: Control, sound_mgr: SoundManager) -> void:
-	_hooks.append({"from": from_global, "to": to_global, "age": 0.0, "life": 0.58})
+	var pull_dest := from_global.lerp(to_global, 0.18)
+	await _play_hook_pull(from_global, to_global, pull_dest, target_token, sound_mgr, true)
+
+
+## 갈고리 그랩: 갈고리 발사 → 톱니/윈치 소리 → 목적지까지 끌어당김 (황금 링/먼지만 연출)
+func play_hook_grab(from_global: Vector2, target_origin: Vector2, dest_global: Vector2, target_token: Control, sound_mgr: SoundManager) -> void:
+	await _play_hook_pull(from_global, target_origin, dest_global, target_token, sound_mgr, false)
+
+
+func _play_hook_pull(from_global: Vector2, target_origin: Vector2, dest_global: Vector2, target_token: Control, sound_mgr: SoundManager, is_execute: bool) -> void:
+	_hooks.append({"from": from_global, "to": target_origin, "age": 0.0, "life": 0.58})
 	queue_redraw()
 	await get_tree().create_timer(_vfx_dur(0.17)).timeout
 
 	if sound_mgr != null:
 		sound_mgr.play_sfx("gear_winch", 0.03, 2.0)
 
-	var pull_dest := from_global.lerp(to_global, 0.18)
 	if target_token != null and is_instance_valid(target_token):
 		var offset := target_token.size * 0.5
 		var tw := target_token.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_property(target_token, "global_position", pull_dest - offset, _vfx_dur(0.38))
+		tw.tween_property(target_token, "global_position", dest_global - offset, _vfx_dur(0.38))
 	await get_tree().create_timer(_vfx_dur(0.39)).timeout
 
-	# 종료 시 붉은 물감 튀긴 잔상 + 푸슉!
-	if sound_mgr != null:
-		sound_mgr.play_sfx("blood_splat", 0.04, 3.0)
-	var blobs: Array[Dictionary] = []
-	for _i in 14:
-		var ang := randf() * TAU
-		var dist := randf_range(6.0, 46.0)
-		blobs.append({"off": Vector2(cos(ang), sin(ang)) * dist, "rad": randf_range(4.0, 12.0)})
-	_splatters.append({"pos": pull_dest, "blobs": blobs, "age": 0.0, "life": 0.95})
-	_spawn_burst(pull_dest, 28, Color(0.84, 0.06, 0.08), 90.0, 260.0, 0.46, 5.5, 220.0)
-	play_screen_flash(Color(0.85, 0.06, 0.08), 0.24, 0.22)
+	if is_execute:
+		# 종료 시 붉은 물감 튀긴 잔상 + 푸슉!
+		if sound_mgr != null:
+			sound_mgr.play_sfx("blood_splat", 0.04, 3.0)
+		var blobs: Array[Dictionary] = []
+		for _i in 14:
+			var ang := randf() * TAU
+			var dist := randf_range(6.0, 46.0)
+			blobs.append({"off": Vector2(cos(ang), sin(ang)) * dist, "rad": randf_range(4.0, 12.0)})
+		_splatters.append({"pos": dest_global, "blobs": blobs, "age": 0.0, "life": 0.95})
+		_spawn_burst(dest_global, 28, Color(0.84, 0.06, 0.08), 90.0, 260.0, 0.46, 5.5, 220.0)
+		play_screen_flash(Color(0.85, 0.06, 0.08), 0.24, 0.22)
+	else:
+		_spawn_ring(dest_global, 14.0, 48.0, Color(0.95, 0.78, 0.34, 0.85), 0.32, 3.0)
+		_spawn_burst(dest_global, 12, Color(0.82, 0.72, 0.54), 50.0, 140.0, 0.34, 3.6, 120.0)
 	queue_redraw()
 
 
