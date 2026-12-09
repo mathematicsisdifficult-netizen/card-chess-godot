@@ -1,0 +1,82 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+============================================================
+Card Chess 선턴 규칙 비교 | games/pair=8 | diff=normal | early<=8턴
+============================================================
+
+===== 규칙 0: 현행(추가 규칙 없음) =====
+총 72게임 (9개 순서쌍 x 8, 난이도 normal) | 평균 턴 18.6 | 초반 종료 14게임
+선공(P1) 승 58.3% | 후공(P2) 승 41.7% | 무/미종료 0.0% | 선공-후공 격차 +16.7%p
+초반(<=8턴) 승: 선공 12.5% | 후공 6.9%
+종족별 [P1으로 출전 / P2로 출전 / 전체 / P1초반승]
+  slaughter_orc   도살자 오크  : 50.0% (12/24) | 54.2% (13/24) | 52.1% (25/48) | 0.0%
+  treelord_elf    트리로드 엘프 : 70.8% (17/24) | 20.8% (5/24) | 45.8% (22/48) | 37.5%
+  rail_dwarf      철거광 드워프 : 54.2% (13/24) | 50.0% (12/24) | 52.1% (25/48) | 0.0%
+매치업 (P1종족 -> P2종족): P1 승률 / P2 승률 / 무
+  slaughter_orc   -> slaughter_orc   : 25.0% / 75.0% / 0.0%
+  slaughter_orc   -> treelord_elf    : 100.0% / 0.0% / 0.0%
+  slaughter_orc   -> rail_dwarf      : 25.0% / 75.0% / 0.0%
+  treelord_elf    -> slaughter_orc   : 62.5% / 37.5% / 0.0%
+  treelord_elf    -> treelord_elf    : 87.5% / 12.5% / 0.0%
+  treelord_elf    -> rail_dwarf      : 62.5% / 37.5% / 0.0%
+  rail_dwarf      -> slaughter_orc   : 50.0% / 50.0% / 0.0%
+  rail_dwarf      -> treelord_elf    : 50.0% / 50.0% / 0.0%
+  rail_dwarf      -> rail_dwarf      : 62.5% / 37.5% / 0.0%
+
+===== 규칙 1: 안1: 녹지화만 선공 첫 턴 사용 금지 =====
+총 72게임 (9개 순서쌍 x 8, 난이도 normal) | 평균 턴 18.7 | 초반 종료 15게임
+선공(P1) 승 56.9% | 후공(P2) 승 43.1% | 무/미종료 0.0% | 선공-후공 격차 +13.9%p
+초반(<=8턴) 승: 선공 13.9% | 후공 6.9%
+종족별 [P1으로 출전 / P2로 출전 / 전체 / P1초반승]
+  slaughter_orc   도살자 오크  : 50.0% (12/24) | 58.3% (14/24) | 54.2% (26/48) | 0.0%
+  treelord_elf    트리로드 엘프 : 66.7% (16/24) | 20.8% (5/24) | 43.8% (21/48) | 41.7%
+  rail_dwarf      철거광 드워프 : 54.2% (13/24) | 50.0% (12/24) | 52.1% (25/48) | 0.0%
+매치업 (P1종족 -> P2종족): P1 승률 / P2 승률 / 무
+  slaughter_orc   -> slaughter_orc   : 25.0% / 75.0% / 0.0%
+  slaughter_orc   -> treelord_elf    : 100.0% / 0.0% / 0.0%
+  slaughter_orc   -> rail_dwarf      : 25.0% / 75.0% / 0.0%
+  treelord_elf    -> slaughter_orc   : 50.0% / 50.0% / 0.0%
+  treelord_elf    -> treelord_elf    : 87.5% / 12.5% / 0.0%
+  treelord_elf    -> rail_dwarf      : 62.5% / 37.5% / 0.0%
+  rail_dwarf      -> slaughter_orc   : 50.0% / 50.0% / 0.0%
+  rail_dwarf      -> treelord_elf    : 50.0% / 50.0% / 0.0%
+  rail_dwarf      -> rail_dwarf      : 62.5% / 37.5% / 0.0%
+
+===== 규칙 2: 안2: 녹지화는 양쪽 모두 자신의 첫 턴 사용 금지 =====
+총 72게임 (9개 순서쌍 x 8, 난이도 normal) | 평균 턴 18.2 | 초반 종료 17게임
+선공(P1) 승 54.2% | 후공(P2) 승 45.8% | 무/미종료 0.0% | 선공-후공 격차 +8.3%p
+초반(<=8턴) 승: 선공 13.9% | 후공 9.7%
+종족별 [P1으로 출전 / P2로 출전 / 전체 / P1초반승]
+  slaughter_orc   도살자 오크  : 45.8% (11/24) | 58.3% (14/24) | 52.1% (25/48) | 0.0%
+  treelord_elf    트리로드 엘프 : 66.7% (16/24) | 29.2% (7/24) | 47.9% (23/48) | 41.7%
+  rail_dwarf      철거광 드워프 : 50.0% (12/24) | 50.0% (12/24) | 50.0% (24/48) | 0.0%
+매치업 (P1종족 -> P2종족): P1 승률 / P2 승률 / 무
+  slaughter_orc   -> slaughter_orc   : 25.0% / 75.0% / 0.0%
+  slaughter_orc   -> treelord_elf    : 87.5% / 12.5% / 0.0%
+  slaughter_orc   -> rail_dwarf      : 25.0% / 75.0% / 0.0%
+  treelord_elf    -> slaughter_orc   : 50.0% / 50.0% / 0.0%
+  treelord_elf    -> treelord_elf    : 87.5% / 12.5% / 0.0%
+  treelord_elf    -> rail_dwarf      : 62.5% / 37.5% / 0.0%
+  rail_dwarf      -> slaughter_orc   : 50.0% / 50.0% / 0.0%
+  rail_dwarf      -> treelord_elf    : 37.5% / 62.5% / 0.0%
+  rail_dwarf      -> rail_dwarf      : 62.5% / 37.5% / 0.0%
+
+===== 규칙 3: 안3: 선공 첫 턴 마법 전체 사용 금지 =====
+총 72게임 (9개 순서쌍 x 8, 난이도 normal) | 평균 턴 18.5 | 초반 종료 15게임
+선공(P1) 승 59.7% | 후공(P2) 승 40.3% | 무/미종료 0.0% | 선공-후공 격차 +19.4%p
+초반(<=8턴) 승: 선공 13.9% | 후공 6.9%
+종족별 [P1으로 출전 / P2로 출전 / 전체 / P1초반승]
+  slaughter_orc   도살자 오크  : 58.3% (14/24) | 50.0% (12/24) | 54.2% (26/48) | 0.0%
+  treelord_elf    트리로드 엘프 : 66.7% (16/24) | 25.0% (6/24) | 45.8% (22/48) | 41.7%
+  rail_dwarf      철거광 드워프 : 54.2% (13/24) | 45.8% (11/24) | 50.0% (24/48) | 0.0%
+매치업 (P1종족 -> P2종족): P1 승률 / P2 승률 / 무
+  slaughter_orc   -> slaughter_orc   : 50.0% / 50.0% / 0.0%
+  slaughter_orc   -> treelord_elf    : 87.5% / 12.5% / 0.0%
+  slaughter_orc   -> rail_dwarf      : 37.5% / 62.5% / 0.0%
+  treelord_elf    -> slaughter_orc   : 50.0% / 50.0% / 0.0%
+  treelord_elf    -> treelord_elf    : 87.5% / 12.5% / 0.0%
+  treelord_elf    -> rail_dwarf      : 62.5% / 37.5% / 0.0%
+  rail_dwarf      -> slaughter_orc   : 50.0% / 50.0% / 0.0%
+  rail_dwarf      -> treelord_elf    : 50.0% / 50.0% / 0.0%
+  rail_dwarf      -> rail_dwarf      : 62.5% / 37.5% / 0.0%
+============================================================

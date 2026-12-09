@@ -1,0 +1,93 @@
+﻿START
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+Card Chess Rules Test Summary: 186 passed, 0 failed
+EXIT[test_ad_rules.gd]=0
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+Phase 1 Architecture Test Summary: 50 passed, 0 failed
+EXIT[test_phase1_architecture.gd]=0
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[FAIL] Hard AI generically uses Hook Butcher's hook_execute active to kill enemy
+AIPlayer Test Summary: 75 passed, 1 failed
+EXIT[test_ai_player.gd]=1
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+SCRIPT ERROR: Invalid assignment of property or key 'slaughter_used_this_turn' with value of type 'Dictionary' on a base object of type 'RefCounted (GameEngine)'.
+   at: setup_stage (res://scripts/core/TutorialStages.gd:79)
+   GDScript backtrace (most recent call first):
+       [0] setup_stage (res://scripts/core/TutorialStages.gd:79)
+       [1] _test_tutorial_stage_1_capture (res://scripts/tests/test_phase3_ux.gd:77)
+       [2] _initialize (res://scripts/tests/test_phase3_ux.gd:24)
+[FAIL] Stage 1 emits setup events
+[FAIL] Stage 1 gives P1 1 hand card
+SCRIPT ERROR: Invalid access of index '0' on a base object of type: 'Array'.
+   at: _test_tutorial_stage_1_capture (res://scripts/tests/test_phase3_ux.gd:82)
+   GDScript backtrace (most recent call first):
+       [0] _test_tutorial_stage_1_capture (res://scripts/tests/test_phase3_ux.gd:82)
+       [1] _initialize (res://scripts/tests/test_phase3_ux.gd:24)
+SCRIPT ERROR: Invalid assignment of property or key 'slaughter_used_this_turn' with value of type 'Dictionary' on a base object of type 'RefCounted (GameEngine)'.
+   at: setup_stage (res://scripts/core/TutorialStages.gd:79)
+   GDScript backtrace (most recent call first):
+       [0] setup_stage (res://scripts/core/TutorialStages.gd:79)
+       [1] _test_tutorial_stage_2_slaughter (res://scripts/tests/test_phase3_ux.gd:90)
+       [2] _initialize (res://scripts/tests/test_phase3_ux.gd:25)
+SCRIPT ERROR: Invalid access to property or key 'slaughter_used_this_turn' on a base object of type 'RefCounted (GameEngine)'.
+   at: check_objective (res://scripts/core/TutorialStages.gd:148)
+   GDScript backtrace (most recent call first):
+       [0] check_objective (res://scripts/core/TutorialStages.gd:148)
+       [1] _test_tutorial_stage_2_slaughter (res://scripts/tests/test_phase3_ux.gd:91)
+       [2] _initialize (res://scripts/tests/test_phase3_ux.gd:25)
+[FAIL] Stage 2 attacker exists at (2,1)
+SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'.
+   at: _test_tutorial_stage_2_slaughter (res://scripts/tests/test_phase3_ux.gd:95)
+   GDScript backtrace (most recent call first):
+       [0] _test_tutorial_stage_2_slaughter (res://scripts/tests/test_phase3_ux.gd:95)
+       [1] _initialize (res://scripts/tests/test_phase3_ux.gd:25)
+SCRIPT ERROR: Invalid assignment of property or key 'slaughter_used_this_turn' with value of type 'Dictionary' on a base object of type 'RefCounted (GameEngine)'.
+   at: setup_stage (res://scripts/core/TutorialStages.gd:79)
+   GDScript backtrace (most recent call first):
+       [0] setup_stage (res://scripts/core/TutorialStages.gd:79)
+       [1] _test_tutorial_stage_3_train_demolition (res://scripts/tests/test_phase3_ux.gd:102)
+       [2] _initialize (res://scripts/tests/test_phase3_ux.gd:26)
+[FAIL] Stage 3 demolition train (3,1) exists
+SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'.
+   at: _test_tutorial_stage_3_train_demolition (res://scripts/tests/test_phase3_ux.gd:109)
+   GDScript backtrace (most recent call first):
+       [0] _test_tutorial_stage_3_train_demolition (res://scripts/tests/test_phase3_ux.gd:109)
+       [1] _initialize (res://scripts/tests/test_phase3_ux.gd:26)
+SCRIPT ERROR: Invalid assignment of property or key 'slaughter_used_this_turn' with value of type 'Dictionary' on a base object of type 'RefCounted (GameEngine)'.
+   at: setup_stage (res://scripts/core/TutorialStages.gd:79)
+   GDScript backtrace (most recent call first):
+       [0] setup_stage (res://scripts/core/TutorialStages.gd:79)
+       [1] _test_tutorial_stage_4_tree_growth (res://scripts/tests/test_phase3_ux.gd:119)
+       [2] _initialize (res://scripts/tests/test_phase3_ux.gd:27)
+SCRIPT ERROR: Invalid access of index '0' on a base object of type: 'Array'.
+   at: _test_tutorial_stage_4_tree_growth (res://scripts/tests/test_phase3_ux.gd:122)
+   GDScript backtrace (most recent call first):
+       [0] _test_tutorial_stage_4_tree_growth (res://scripts/tests/test_phase3_ux.gd:122)
+       [1] _initialize (res://scripts/tests/test_phase3_ux.gd:27)
+Phase 3 UX/Modes/Tutorial Test Summary: 21 passed, 4 failed
+WARNING: 2 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 1 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)
+EXIT[test_phase3_ux.gd]=1
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+Phase 4A Refactor & Graveyard UI Test Summary: 48 passed, 0 failed
+WARNING: 4 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 2 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)
+EXIT[test_phase4a_refactor.gd]=0
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+VFX Event Metadata Test Summary: 21 passed, 0 failed
+EXIT[test_vfx_event_metadata.gd]=0
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+AI Train Axis Test Summary: 36 passed, 0 failed
+EXIT[test_ai_train_axis.gd]=0
+DONE

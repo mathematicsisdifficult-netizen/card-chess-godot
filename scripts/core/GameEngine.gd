@@ -22,6 +22,14 @@ const DIR_8: Array[Vector2i] = [
 
 enum Phase { DRAW, PLAY }
 
+## 선턴 규칙 실험용 플래그 (기본 0 = 현행 규칙, 시뮬레이터에서만 변경)
+const FIRST_TURN_RULE_NONE := 0
+const FIRST_TURN_RULE_GREENING_FIRST := 1  # 녹지화만 선공 첫 턴 사용 금지
+const FIRST_TURN_RULE_GREENING_OWN := 2    # 녹지화는 양쪽 모두 자신의 첫 턴 사용 금지
+const FIRST_TURN_RULE_ALL_MAGIC_FIRST := 3 # 선공 첫 턴 마법 전체 사용 금지
+
+var first_turn_rule: int = FIRST_TURN_RULE_NONE
+
 var turn_number: int = 1
 var first_player: int = 1
 var current_player: int = 1
@@ -44,6 +52,32 @@ var grid: Array = []
 var _next_id_ref: Array = [1]
 
 
+## 해당 플레이어의 "자신의 첫 턴"인지 여부 (턴 번호는 공유, 후공의 첫 턴은 2)
+func is_player_first_turn(player: int) -> bool:
+	return (player == first_player and turn_number == 1) or (player != first_player and turn_number == 2)
+
+
+## 녹지화 여부 (card_id 또는 공간소환 tree_row 효과로 판정)
+func _is_greening(card: CardData) -> bool:
+	if card == null:
+		return false
+	return card.card_id == "elf_greening" or str(card.meta.get("space_effect", "")) == "tree_row"
+
+
+## 실험 규칙에 따라 이번 턴에 해당 카드 사용이 금지되는지 판정
+func is_first_turn_card_banned(player: int, card: CardData) -> bool:
+	if card == null or card.category != CardData.Category.MAGIC:
+		return false
+	match first_turn_rule:
+		FIRST_TURN_RULE_GREENING_FIRST:
+			return turn_number == 1 and player == first_player and _is_greening(card)
+		FIRST_TURN_RULE_GREENING_OWN:
+			return is_player_first_turn(player) and _is_greening(card)
+		FIRST_TURN_RULE_ALL_MAGIC_FIRST:
+			return turn_number == 1 and player == first_player
+	return false
+
+
 func _race_modules() -> Array:
 	var reg := load("res://scripts/core/races/RaceRegistry.gd") as GDScript
 	return reg.get_modules()
@@ -60,6 +94,7 @@ func clone_state() -> GameEngine:
 	copy.first_player = first_player
 	copy.current_player = current_player
 	copy.phase = phase
+	copy.first_turn_rule = first_turn_rule
 	copy.winner = winner
 	copy.is_game_over = is_game_over
 	copy.exhaustion_final_turn = exhaustion_final_turn
@@ -551,6 +586,8 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 	var card := find_card_in_hand(player, card_id)
 	if card == null:
 		return events
+	if is_first_turn_card_banned(player, card):
+		return events
 
 	var valid := get_valid_play_cells(player, card)
 	if not valid.has(Vector2i(target_r, target_c)):
@@ -679,6 +716,10 @@ func get_attack_range_cells(card_id: int) -> Array[Vector2i]:
 
 ## 규칙 위반 / 행동 불가 사유 설명 (TargetingRules 위임)
 func explain_cannot_play_card(player: int, card: CardData, target_r: int, target_c: int) -> String:
+	if is_first_turn_card_banned(player, card):
+		if first_turn_rule == FIRST_TURN_RULE_ALL_MAGIC_FIRST:
+			return "선공 첫 턴에는 마법 카드를 사용할 수 없습니다."
+		return "이 턴에는 녹지화를 사용할 수 없습니다."
 	return _targeting_rules().explain_cannot_play_card(self, player, card, target_r, target_c)
 
 
