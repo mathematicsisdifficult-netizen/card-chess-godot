@@ -39,6 +39,9 @@ var phase: Phase = Phase.DRAW
 var winner: int = 0
 var is_game_over: bool = false
 var exhaustion_final_turn: bool = false
+var action_taken_this_turn: bool = false
+var forced_reckoning_final_turn: bool = false
+var forced_reckoning_requester: int = 0
 var hero_promoted := {1: false, 2: false}
 var pending_turn_start_beams: Array[int] = [] # 턴 시작 태양 사원 광선 발사 대기 카드 ID 목록
 
@@ -98,6 +101,9 @@ func clone_state() -> GameEngine:
 	copy.winner = winner
 	copy.is_game_over = is_game_over
 	copy.exhaustion_final_turn = exhaustion_final_turn
+	copy.action_taken_this_turn = action_taken_this_turn
+	copy.forced_reckoning_final_turn = forced_reckoning_final_turn
+	copy.forced_reckoning_requester = forced_reckoning_requester
 	copy.hero_promoted = hero_promoted.duplicate()
 	copy.pending_turn_start_beams = pending_turn_start_beams.duplicate()
 	copy.races = races.duplicate()
@@ -157,6 +163,9 @@ func start_new_game_with_decks(
 	winner = 0
 	is_game_over = false
 	exhaustion_final_turn = false
+	action_taken_this_turn = false
+	forced_reckoning_final_turn = false
+	forced_reckoning_requester = 0
 	hero_promoted = {1: false, 2: false}
 	pending_turn_start_beams.clear()
 	races = {1: p1_race, 2: p2_race}
@@ -386,17 +395,37 @@ func get_cell_owner(r: int, c: int) -> int:
 	return u.owner if u != null else 0
 
 
+## 점령칸 집계용 소유자 (소멸성 토큰 제외)
+func get_capture_cell_owner(r: int, c: int) -> int:
+	var b := get_building_at(r, c)
+	if b != null and not b.is_ephemeral_token():
+		return b.owner
+	var u := get_unit_at(r, c)
+	if u != null and not u.is_ephemeral_token():
+		return u.owner
+	return 0
+
+
 func get_capture_scores() -> Dictionary:
 	var p1 := 0
 	var p2 := 0
 	for r in ROWS:
 		for c in COLS:
-			var o := get_cell_owner(r, c)
+			var o := get_capture_cell_owner(r, c)
 			if o == 1:
 				p1 += 1
 			elif o == 2:
 				p2 += 1
 	return {1: p1, 2: p2}
+
+
+func can_request_forced_reckoning() -> bool:
+	return not is_game_over \
+		and turn_number >= 15 \
+		and phase == Phase.PLAY \
+		and not action_taken_this_turn \
+		and not forced_reckoning_final_turn \
+		and not exhaustion_final_turn
 
 
 func find_card_on_board(card_id: int) -> Dictionary:
@@ -600,6 +629,7 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 			return events
 
 	hands[player].erase(card)
+	action_taken_this_turn = true
 
 	if card.category == CardData.Category.MAGIC:
 		if card.meta.get("magic_type", "") == "summon":
@@ -751,6 +781,7 @@ func move_piece(card_id: int, to_r: int, to_c: int) -> Array[GameEvent]:
 
 	clear_slot(from_r, from_c, card)
 	set_card_at(to_r, to_c, card)
+	action_taken_this_turn = true
 
 	card.move_chances -= 1
 	card.moved_this_turn = true
@@ -814,6 +845,7 @@ func attack_piece(attacker_id: int, target_r: int, target_c: int) -> Array[GameE
 		return events
 
 	attacker.attack_chances -= 1
+	action_taken_this_turn = true
 	if attacker.category == CardData.Category.UNIT and attacker.behavior == "archer":
 		attacker.move_chances = maxi(0, attacker.move_chances - 1)
 
@@ -1145,6 +1177,7 @@ func execute_active(
 				return events
 			clear_slot(r, c, crew)
 			set_card_at(t1.x, t1.y, crew)
+			action_taken_this_turn = true
 			crew.move_chances = 0
 			crew.unboarded_turn = turn_number
 			events.append(GameEvent.make(GameEvent.Type.MOVE, {"card": crew, "from_r": r, "from_c": c, "to_r": t1.x, "to_c": t1.y}))
@@ -1154,6 +1187,7 @@ func execute_active(
 			if hero == null or bool(hero_promoted.get(card.owner, false)):
 				return events
 			hero_promoted[card.owner] = true
+			action_taken_this_turn = true
 			var promote_fn := func(eng: GameEngine, tr: int, tc: int) -> Array[GameEvent]:
 				hero.summoned_turn = eng.turn_number
 				hero.hero_summon_lock_turn = eng.turn_number
@@ -1166,7 +1200,10 @@ func execute_active(
 			for mod in _race_modules():
 				var res: Dictionary = mod.execute_active(self, card, r, c, active_id, t1, t2, extra_card_id)
 				if bool(res.get("handled", false)):
-					events.append_array(res.get("events", []))
+					var mod_events: Array = res.get("events", [])
+					if not mod_events.is_empty():
+						action_taken_this_turn = true
+					events.append_array(mod_events)
 					break
 
 	_sync_hero_auras()
@@ -1294,6 +1331,26 @@ func end_turn() -> Array[GameEvent]:
 		}))
 		return events
 
+	if forced_reckoning_final_turn:
+		var scores := get_capture_scores()
+		is_game_over = true
+		winner = 1 if scores[1] > scores[2] else (2 if scores[2] > scores[1] else -1)
+		events.append(GameEvent.make(GameEvent.Type.GAME_OVER, {
+			"winner": winner, "reason": "forced_reckoning", "p1": scores[1], "p2": scores[2],
+			"requester": forced_reckoning_requester,
+		}))
+		return events
+
+	if can_request_forced_reckoning():
+		forced_reckoning_final_turn = true
+		forced_reckoning_requester = current_player
+		events.append(GameEvent.make(GameEvent.Type.LOG, {
+			"player": current_player,
+			"kind": "forced_reckoning_request",
+			"text": "P%d 강제계가 신청 (데드 드로우)" % current_player,
+		}))
+
+	action_taken_this_turn = false
 	turn_number += 1
 	current_player = 2 if current_player == 1 else 1
 
@@ -1368,7 +1425,11 @@ func end_turn() -> Array[GameEvent]:
 						pending_turn_start_beams.append(card.id)
 
 	phase = Phase.PLAY if get_player_total_deck_count(current_player) == 0 else Phase.DRAW
-	events.append(GameEvent.make(GameEvent.Type.TURN_START, {"player": current_player, "turn": turn_number}))
+	events.append(GameEvent.make(GameEvent.Type.TURN_START, {
+		"player": current_player,
+		"turn": turn_number,
+		"forced_reckoning_final_turn": forced_reckoning_final_turn,
+	}))
 	events.append(GameEvent.make(GameEvent.Type.PHASE_CHANGE, {"player": current_player, "phase": phase}))
 	return events
 

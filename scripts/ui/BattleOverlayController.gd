@@ -12,6 +12,8 @@ signal lobby_requested
 signal hotseat_confirmed
 signal tutorial_next_requested
 signal tutorial_retry_requested
+signal forced_reckoning_confirmed
+signal forced_reckoning_cancelled
 
 var _host: Control
 
@@ -36,6 +38,10 @@ var _result_title: Label
 var _result_stats: Label
 var _warn_modal: ColorRect
 var _warn_label: Label
+var _reckoning_confirm_modal: ColorRect
+var _final_turn_banner: PanelContainer
+var _final_turn_label: Label
+var _final_turn_scores_label: Label
 
 # 로컬 2인 대전 턴 전환 가림막
 var _hotseat_overlay: ColorRect
@@ -60,10 +66,13 @@ func setup(host: Control) -> void:
 	_build_stage7_overlays()
 	_build_hotseat_overlay()
 	_build_tutorial_overlays()
+	_build_forced_reckoning_overlays()
 
 
 func is_blocking_input() -> bool:
 	if _warn_modal != null and _warn_modal.visible:
+		return true
+	if _reckoning_confirm_modal != null and _reckoning_confirm_modal.visible:
 		return true
 	if _grave_modal != null and _grave_modal.visible:
 		return true
@@ -83,6 +92,10 @@ func hide_match_modals() -> void:
 		_hotseat_overlay.visible = false
 	if _tut_clear_modal != null:
 		_tut_clear_modal.visible = false
+	if _reckoning_confirm_modal != null:
+		_reckoning_confirm_modal.visible = false
+	if _final_turn_banner != null:
+		_final_turn_banner.visible = false
 
 
 func show_banner(text: String, hold_sec: float) -> void:
@@ -209,9 +222,11 @@ func show_result_modal(w: int, reason: String, engine: GameEngine, is_local_2p: 
 		_result_title.text = "무승부!" if w == -1 else ("플레이어 1 승리!" if w == 1 else "플레이어 2 승리!")
 	else:
 		_result_title.text = "무승부!" if w == -1 else ("승리!" if w == 1 else "패배...")
-	var reason_txt := "과반 점령 달성"
+	var reason_txt := "점령 승리"
 	match reason:
-		"deck_exhausted": reason_txt = "양쪽 덱 소진 — 점령 칸 비교"
+		"capture": reason_txt = "점령 승리"
+		"forced_reckoning": reason_txt = "계가 무승부" if w == -1 else "계가 승리"
+		"deck_exhausted": reason_txt = "계가 무승부 (덱 소진)" if w == -1 else "계가 승리 (덱 소진)"
 		"surrender": reason_txt = "항복"
 	var scores := engine.get_capture_scores()
 	_result_stats.text = "종료 사유: %s\n총 진행 턴: %d턴\n최종 점령: P1 %d칸  vs  P2 %d칸" % [
@@ -499,6 +514,127 @@ func _build_stage7_overlays() -> void:
 	w_ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	w_ok.pressed.connect(func() -> void: _warn_modal.visible = false)
 	w_vbox.add_child(w_ok)
+
+
+func show_forced_reckoning_confirm() -> void:
+	if _reckoning_confirm_modal != null:
+		_reckoning_confirm_modal.visible = true
+
+
+func show_final_turn_banner(p1_score: int, p2_score: int) -> void:
+	if _final_turn_banner == null:
+		return
+	update_final_turn_scores(p1_score, p2_score)
+	_final_turn_banner.visible = true
+
+
+func update_final_turn_scores(p1_score: int, p2_score: int) -> void:
+	if _final_turn_scores_label != null:
+		_final_turn_scores_label.text = "현재 점령칸  |  P1: %d칸  vs  P2: %d칸" % [p1_score, p2_score]
+
+
+func hide_final_turn_banner() -> void:
+	if _final_turn_banner != null:
+		_final_turn_banner.visible = false
+
+
+func _build_forced_reckoning_overlays() -> void:
+	# 강제계가 신청 확인 대화상자
+	_reckoning_confirm_modal = ColorRect.new()
+	_reckoning_confirm_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_reckoning_confirm_modal.color = Color(0.04, 0.03, 0.02, 0.68)
+	_reckoning_confirm_modal.z_index = 560
+	_reckoning_confirm_modal.visible = false
+	_host.add_child(_reckoning_confirm_modal)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_reckoning_confirm_modal.add_child(center)
+
+	var box := PanelContainer.new()
+	box.custom_minimum_size = Vector2(520, 175)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.10, 0.07, 0.98)
+	sb.border_color = Color(0.95, 0.78, 0.34)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(14)
+	sb.set_content_margin_all(22)
+	box.add_theme_stylebox_override("panel", sb)
+	center.add_child(box)
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 16)
+	box.add_child(vbox)
+
+	var msg_lbl := Label.new()
+	msg_lbl.text = "아무 행동 없이 턴을 종료하면 강제 계가를 신청합니다."
+	msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg_lbl.add_theme_font_size_override("font_size", 18)
+	msg_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.76))
+	vbox.add_child(msg_lbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 14)
+	vbox.add_child(btn_row)
+
+	var confirm_btn := Button.new()
+	confirm_btn.text = "확인 (강제 계가 신청)"
+	confirm_btn.custom_minimum_size = Vector2(180, 38)
+	confirm_btn.pressed.connect(func() -> void:
+		_reckoning_confirm_modal.visible = false
+		forced_reckoning_confirmed.emit()
+	)
+	btn_row.add_child(confirm_btn)
+
+	var cancel_btn := Button.new()
+	cancel_btn.text = "취소"
+	cancel_btn.custom_minimum_size = Vector2(120, 38)
+	cancel_btn.pressed.connect(func() -> void:
+		_reckoning_confirm_modal.visible = false
+		forced_reckoning_cancelled.emit()
+	)
+	btn_row.add_child(cancel_btn)
+
+	# 최종 턴 상시 배너 + 양측 점령칸 수 표시
+	_final_turn_banner = PanelContainer.new()
+	_final_turn_banner.anchor_left = 0.22
+	_final_turn_banner.anchor_right = 0.78
+	_final_turn_banner.anchor_top = 0.015
+	_final_turn_banner.anchor_bottom = 0.095
+	_final_turn_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_final_turn_banner.z_index = 410
+	_final_turn_banner.visible = false
+
+	var fb_sb := StyleBoxFlat.new()
+	fb_sb.bg_color = Color(0.18, 0.09, 0.06, 0.94)
+	fb_sb.border_color = Color(1.0, 0.72, 0.28)
+	fb_sb.set_border_width_all(2)
+	fb_sb.set_corner_radius_all(10)
+	fb_sb.set_content_margin_all(8)
+	_final_turn_banner.add_theme_stylebox_override("panel", fb_sb)
+	_host.add_child(_final_turn_banner)
+
+	var fb_vbox := VBoxContainer.new()
+	fb_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	fb_vbox.add_theme_constant_override("separation", 2)
+	_final_turn_banner.add_child(fb_vbox)
+
+	_final_turn_label = Label.new()
+	_final_turn_label.text = "이번 턴이 마지막 턴입니다. 종료 시 점령칸 수로 승패가 판정됩니다."
+	_final_turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_final_turn_label.add_theme_font_size_override("font_size", 14)
+	_final_turn_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
+	fb_vbox.add_child(_final_turn_label)
+
+	_final_turn_scores_label = Label.new()
+	_final_turn_scores_label.text = "현재 점령칸  |  P1: 0칸  vs  P2: 0칸"
+	_final_turn_scores_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_final_turn_scores_label.add_theme_font_size_override("font_size", 13)
+	_final_turn_scores_label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.98))
+	fb_vbox.add_child(_final_turn_scores_label)
 
 
 func _build_hotseat_overlay() -> void:

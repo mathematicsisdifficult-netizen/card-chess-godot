@@ -354,6 +354,7 @@ func _build_battlefield_ui() -> void:
 	_overlays.hotseat_confirmed.connect(_on_hotseat_confirmed)
 	_overlays.tutorial_retry_requested.connect(_start_match)
 	_overlays.tutorial_next_requested.connect(_on_tutorial_next_stage)
+	_overlays.forced_reckoning_confirmed.connect(_execute_end_turn)
 
 	var in_script := load("res://scripts/ui/BattleInputController.gd") as GDScript
 	_input_ctrl = in_script.new()
@@ -758,6 +759,15 @@ func _on_draw_pile_clicked(cat: CardData.Category) -> void:
 func _on_end_turn_pressed() -> void:
 	if not _can_player_interact() or engine.phase != GameEngine.Phase.PLAY:
 		return
+	if engine.can_request_forced_reckoning() and _overlays != null:
+		_overlays.show_forced_reckoning_confirm()
+		return
+	_execute_end_turn()
+
+
+func _execute_end_turn() -> void:
+	if not _can_player_interact() or engine.phase != GameEngine.Phase.PLAY:
+		return
 	_cancel_pending_target()
 	_cancel_drag()
 	if _input_ctrl != null:
@@ -908,6 +918,8 @@ func _handle_event(ev: GameEvent) -> void:
 			var r1_id := str(ev.payload.get("p1_race", "slaughter_orc"))
 			var r2_id := str(ev.payload.get("p2_race", "treelord_elf"))
 			_apply_board_race_themes(r1_id, r2_id)
+			if _overlays != null:
+				_overlays.hide_final_turn_banner()
 			if _history_bar != null:
 				_history_bar.clear_history()
 			var r1: String = db.get_race_label(r1_id)
@@ -929,6 +941,11 @@ func _handle_event(ev: GameEvent) -> void:
 			if _match_mode != "tutorial":
 				var banner_txt := ("플레이어 %d 턴!" % p) if _match_mode == "local_2p" else ("내 턴!" if p == 1 else "상대 턴")
 				await _show_banner(banner_txt, _dur(0.50))
+			if bool(ev.payload.get("forced_reckoning_final_turn", false)) and _overlays != null:
+				var sc := engine.get_capture_scores()
+				_overlays.show_final_turn_banner(sc[1], sc[2])
+				if _match_mode == "local_2p" or p == 1:
+					await _show_banner("이번 턴이 마지막 턴입니다.\n종료 시 점령칸 수로 승패가 판정됩니다.", _dur(1.2))
 
 		GameEvent.Type.PHASE_CHANGE:
 			_refresh_controls_state()
@@ -1460,12 +1477,32 @@ func _handle_event(ev: GameEvent) -> void:
 			if _p2_capture_bar != null:
 				_p2_capture_bar.max_value = goal
 				_p2_capture_bar.value = p2
+			if _overlays != null:
+				_overlays.update_final_turn_scores(p1, p2)
 			_sync_tile_owners()
+
+		GameEvent.Type.LOG:
+			if _history_bar != null:
+				var log_txt := str(ev.payload.get("text", ""))
+				if log_txt != "":
+					_history_bar.push_entry("계가", log_txt, Color(0.95, 0.78, 0.34))
 
 		GameEvent.Type.GAME_OVER:
 			var w: int = ev.payload["winner"]
 			var reason: String = str(ev.payload.get("reason", ""))
+			if _overlays != null:
+				_overlays.hide_final_turn_banner()
 			if _history_bar != null:
+				var log_reason := "점령 승리"
+				if reason == "forced_reckoning":
+					log_reason = "계가 무승부" if w == -1 else "계가 승리"
+				elif reason == "deck_exhausted":
+					log_reason = "계가 무승부 (덱 소진)" if w == -1 else "계가 승리 (덱 소진)"
+				elif reason == "surrender":
+					log_reason = "항복"
+				var go_scores := engine.get_capture_scores()
+				var winner_lbl := "무승부" if w == -1 else ("P%d 승" % w)
+				_history_bar.push_entry("종료", "%s (%s · P1 %d:%d P2)" % [log_reason, winner_lbl, go_scores[1], go_scores[2]], Color(0.95, 0.78, 0.34))
 				_history_bar.end_current_turn()
 			if _match_mode == "tutorial":
 				# 튜토리얼 클리어 모달은 _on_playback_finished에서 처리
@@ -1473,9 +1510,16 @@ func _handle_event(ev: GameEvent) -> void:
 			var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
 			var rec_diff := "local_2p" if _match_mode == "local_2p" else _ai_difficulty
 			ps.record_match(_p1_race_pick, _p2_race_pick, w, rec_diff, engine.turn_number)
-			var msg := "무승부!" if w == -1 else ("승리!" if w == 1 else "패배...")
+			var msg := "계가 무승부!" if (w == -1 and reason in ["forced_reckoning", "deck_exhausted"]) else ("무승부!" if w == -1 else ("점령 승리!" if (w == 1 and reason == "capture") else ("계가 승리!" if (w == 1 and reason in ["forced_reckoning", "deck_exhausted"]) else ("승리!" if w == 1 else "패배..."))))
 			if _match_mode == "local_2p":
-				msg = "무승부!" if w == -1 else ("플레이어 1 승리!" if w == 1 else "플레이어 2 승리!")
+				if w == -1:
+					msg = "계가 무승부!" if reason in ["forced_reckoning", "deck_exhausted"] else "무승부!"
+				elif reason == "capture":
+					msg = "플레이어 %d 점령 승리!" % w
+				elif reason in ["forced_reckoning", "deck_exhausted"]:
+					msg = "플레이어 %d 계가 승리!" % w
+				else:
+					msg = "플레이어 %d 승리!" % w
 			elif reason == "surrender":
 				msg = "상대 항복 — 승리!" if w == 1 else "항복 — 패배..."
 			if w == 1 or _match_mode == "local_2p":
@@ -1718,7 +1762,7 @@ func _get_front_card_at(r: int, c: int) -> CardData:
 func _sync_tile_owners() -> void:
 	for r in GameEngine.ROWS:
 		for c in GameEngine.COLS:
-			_tiles[r][c].set_owner_visual(engine.get_cell_owner(r, c))
+			_tiles[r][c].set_owner_visual(engine.get_capture_cell_owner(r, c))
 
 
 func _apply_board_race_themes(ally_race: String, enemy_race: String) -> void:
@@ -2055,7 +2099,9 @@ func _refresh_controls_state() -> void:
 	elif is_draw:
 		_phase_hint_label.text = "드로우 턴: 카드 뭉치 1개를 선택하세요."
 	elif is_play:
-		if engine.exhaustion_final_turn:
+		if engine.forced_reckoning_final_turn:
+			_phase_hint_label.text = "강제계가 최종 턴! 종료 시 점령칸 수로 승패 판정"
+		elif engine.exhaustion_final_turn:
 			_phase_hint_label.text = "양쪽 덱 소진! 이번 턴 종료 시 점령 칸 비교로 게임 종료"
 		else:
 			_phase_hint_label.text = "플레이 페이즈: 카드를 보드로 드래그하거나 기물을 드래그해 이동/공격하세요."

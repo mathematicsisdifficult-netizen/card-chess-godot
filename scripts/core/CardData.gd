@@ -224,6 +224,11 @@ func is_meat() -> bool:
 	return bool(meta.get("is_meat", false))
 
 
+## 소멸성 토큰(고기, 사귀 등) 여부: 점령칸 집계에서 제외
+func is_ephemeral_token() -> bool:
+	return is_meat() or bool(meta.get("is_ephemeral_token", false)) or bool(meta.get("ephemeral", false))
+
+
 func is_debris() -> bool:
 	return bool(meta.get("is_debris", false))
 

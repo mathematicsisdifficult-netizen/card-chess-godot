@@ -28,6 +28,7 @@ func _initialize() -> void:
 	_test_treelord_elf_rework()
 	_test_rail_dwarf_mechanics()
 	_test_patch_balance_and_gimmicks()
+	_test_forced_reckoning_rule()
 
 	print("Card Chess Rules Test Summary: %d passed, %d failed" % [passed, failed])
 	quit(0 if failed == 0 else 1)
@@ -1049,3 +1050,84 @@ func _test_patch_balance_and_gimmicks() -> void:
 	_assert(archer_u.atk == 3 and archer_u.max_hp == 4 and archer_u.hp == 4 and archer_u.satiety_atk == 2 and archer_u.satiety_hp == 2, "Direct Dismantle grants both ATK and HP +meat.hp and records satiety")
 	_assert(archer_u.move_chances == 1 and archer_u.attack_chances == 1 and not archer_u.active_used_this_turn, "Direct Dismantle consumes no move/attack/active")
 	_assert(archer_u.direct_dismantle_used_this_turn, "Direct Dismantle is once per turn per unit")
+
+
+func _test_forced_reckoning_rule() -> void:
+	# 1. 15턴 미만에서는 행동 없이 종료해도 강제계가 미발동
+	var eng := GameEngine.new()
+	eng.start_new_game("slaughter_orc", "treelord_elf", 1)
+	eng.turn_number = 14
+	eng.phase = GameEngine.Phase.PLAY
+	_assert(not eng.can_request_forced_reckoning(), "Turn 14 cannot request forced reckoning")
+	eng.end_turn()
+	_assert(not eng.forced_reckoning_final_turn and not eng.is_game_over, "Turn 14 end_turn does not set forced reckoning")
+
+	# 2. 15턴 이상에서 행동을 수행하면 강제계가 불가
+	eng.turn_number = 15
+	eng.draw_card(2, CardData.Category.UNIT)
+	_assert(eng.phase == GameEngine.Phase.PLAY, "P2 draw transitions to PLAY")
+	_assert(eng.can_request_forced_reckoning(), "Turn 15 before action can request forced reckoning")
+	var u_card: CardData = null
+	for c in eng.hands[2]:
+		if c.category == CardData.Category.UNIT:
+			u_card = c
+			break
+	eng.play_card(2, u_card.id, 0, 0)
+	_assert(eng.action_taken_this_turn, "Playing a card marks action_taken_this_turn")
+	_assert(not eng.can_request_forced_reckoning(), "After action, cannot request forced reckoning")
+	eng.end_turn()
+	_assert(not eng.forced_reckoning_final_turn, "End turn after action does not trigger forced reckoning")
+
+	# 3. 15턴 이후(16턴) 드로우 후 무행동 종료 시 강제계가 신청 -> 상대 최종 턴 설정 (고기 신선도 자동 틱은 행동 아님)
+	eng.turn_number = 16
+	eng.draw_card(1, CardData.Category.UNIT)
+	var victim := CardData._make_template("희생자", CardData.Category.UNIT, "slaughter_orc", 2, 2, 0, "warrior", "", "")
+	victim.id = 9901
+	victim.owner = 2
+	var meat := CardData.create_meat(9902, 1, victim)
+	eng.set_card_at(2, 2, meat)
+	_assert(eng.get_capture_scores()[1] == 0, "Ephemeral meat token is excluded from capture scores")
+	_assert(eng.can_request_forced_reckoning(), "Turn 16 after draw with no action can request forced reckoning")
+
+	var req_events := eng.end_turn()
+	_assert(eng.forced_reckoning_final_turn and not eng.is_game_over, "Request sets forced_reckoning_final_turn for opponent")
+	_assert(eng.current_player == 2 and eng.turn_number == 17, "Turn advances to receiver (P2) on turn 17")
+	var saw_turn_start_flag := false
+	for ev in req_events:
+		if ev.type == GameEvent.Type.TURN_START and bool(ev.payload.get("forced_reckoning_final_turn", false)):
+			saw_turn_start_flag = true
+	_assert(saw_turn_start_flag, "TURN_START carries forced_reckoning_final_turn flag")
+
+	# 4. 수신자(P2)가 드로우 후 행동 없이 종료해도 연쇄 신청 없이 즉시 계가 판정 종료
+	eng.draw_card(2, CardData.Category.UNIT)
+	_assert(not eng.can_request_forced_reckoning(), "Receiver on final turn cannot chain-request forced reckoning")
+	# 현재 보드: P2 유닛 1개(0,0), P1 고기 1개(2,2, HP 2로 감소했으나 점령칸 제외) -> P2 1 vs P1 0
+	var end_events := eng.end_turn()
+	_assert(eng.is_game_over and eng.winner == 2, "Receiver end_turn ends game with P2 forced reckoning win (1 vs 0, meat excluded)")
+	var go_ev: GameEvent = null
+	for ev in end_events:
+		if ev.type == GameEvent.Type.GAME_OVER:
+			go_ev = ev
+	_assert(go_ev != null and go_ev.payload.get("reason", "") == "forced_reckoning", "GAME_OVER reason is forced_reckoning")
+
+	# 5. 동점 시 계가 무승부 + 덱 소진으로 드로우 생략된 턴에서도 신청 가능
+	var draw_eng := GameEngine.new()
+	draw_eng.start_new_game("slaughter_orc", "treelord_elf", 1)
+	for p in [1, 2]:
+		for cat in [CardData.Category.UNIT, CardData.Category.BUILDING, CardData.Category.MAGIC]:
+			draw_eng.decks[p][cat].clear()
+	draw_eng.turn_number = 15
+	draw_eng.phase = GameEngine.Phase.PLAY
+	var u1 := CardData._make_template("전사1", CardData.Category.UNIT, "slaughter_orc", 2, 2, 0, "warrior", "", "")
+	u1.id = 9911
+	u1.owner = 1
+	var u2 := CardData._make_template("전사2", CardData.Category.UNIT, "treelord_elf", 2, 2, 0, "warrior", "", "")
+	u2.id = 9912
+	u2.owner = 2
+	draw_eng.set_card_at(3, 0, u1)
+	draw_eng.set_card_at(0, 0, u2)
+	_assert(draw_eng.can_request_forced_reckoning(), "Deck-exhausted turn >= 15 in PLAY phase can request forced reckoning")
+	draw_eng.end_turn()
+	_assert(draw_eng.forced_reckoning_final_turn and not draw_eng.is_game_over, "Advances to P2 final turn")
+	draw_eng.end_turn()
+	_assert(draw_eng.is_game_over and draw_eng.winner == -1, "Equal capture counts on final turn result in draw (winner == -1)")

@@ -28,3 +28,17 @@ Godot 4.3 이상이 필요하며, 이 저장소 루트의 `project.godot`가 프
 ```
 Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://scripts/tests/test_phase3_ux.gd
 ```
+
+## RULES.md 카드 부록 생성
+
+카드 JSON을 수정한 뒤에는 아래 명령으로 `RULES.md`의 부록 B를 다시 생성하세요. 생성기는 `CardDatabase.reload()`가 읽는 `data/races.json`과 `data/cards/<race_id>.json`만을 입력으로 사용하며, `RULES.md`의 기존 부록은 덮어쓰기 위치를 찾는 용도로만 사용합니다. 즉 문서를 고쳐 코드나 JSON이 바뀌는 일은 없습니다.
+
+```
+run_generate_rules_card_appendix.bat
+```
+
+파일을 쓰지 않고 문서가 JSON과 동기화되어 있는지만 검사하려면:
+
+```
+run_generate_rules_card_appendix.bat --check
+```
