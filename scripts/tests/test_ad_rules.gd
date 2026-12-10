@@ -1017,7 +1017,18 @@ func _test_patch_balance_and_gimmicks() -> void:
 	_assert(g1.has(Vector2i(0, 0)) and not g1.has(Vector2i(3, 3)), "Hook Grab targets non-coexisting enemy only")
 	_assert(g2.has(Vector2i(1, 0)) and not g2.has(Vector2i(2, 0)), "Hook Grab step2 only allows empty cells between grabber and target")
 	eng5.execute_active(940, "hook_grab", Vector2i(0, 0), Vector2i(1, 0))
-	_assert(eng5.get_unit_at(1, 0) == e_open and eng5.get_unit_at(0, 0) == null and thrower.attack_chances == 0, "Hook Grab moves target to destination and consumes 1 attack_chance")
+	_assert(eng5.get_unit_at(1, 0) == e_open and eng5.get_unit_at(0, 0) == null and thrower.attack_chances == 1 and thrower.active_used_this_turn, "Hook Grab moves target to destination without consuming attack_chance")
+	thrower.active_used_this_turn = false
+	thrower.attack_chances = 0
+	eng5.set_card_at(0, 0, e_open)
+	eng5.clear_slot(1, 0, e_open)
+	var g_specs_no_atk := eng5.get_active_specs(940)
+	var has_grab_no_atk := false
+	for sp in g_specs_no_atk:
+		if str(sp.get("id", "")) == "hook_grab":
+			has_grab_no_atk = true
+			break
+	_assert(has_grab_no_atk, "Hook Grab remains available even with 0 attack_chances")
 
 	# 8) 직접해체: 오라 범위, 사거리, 1턴 1회, 무소모, ATK+HP 동시 획득
 	var eng6 := GameEngine.new()

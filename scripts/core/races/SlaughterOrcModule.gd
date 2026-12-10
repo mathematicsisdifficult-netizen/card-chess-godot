@@ -38,7 +38,7 @@ func collect_active_specs(
 				d_lbl = fallback_lbl
 			specs.append({"id": "dismantle", "label": d_lbl, "steps": 2})
 
-	if bool(card.meta.get("hook_grab", false)) and not card.active_used_this_turn and card.attack_chances >= 1:
+	if bool(card.meta.get("hook_grab", false)) and not card.active_used_this_turn:
 		if not engine.get_active_targets(card.id, "hook_grab", 1).is_empty() \
 			and not engine.get_active_targets(card.id, "hook_grab", 2).is_empty():
 			specs.append({"id": "hook_grab", "label": "그랩(적 당기기)", "steps": 2})
@@ -193,7 +193,7 @@ func execute_active(
 			return {"handled": true, "events": events}
 
 		"hook_grab":
-			if card.active_used_this_turn or card.attack_chances < 1:
+			if card.active_used_this_turn:
 				return {"handled": true, "events": events}
 			if not engine.get_active_targets(card.id, "hook_grab", 1).has(t1):
 				return {"handled": true, "events": events}
@@ -203,7 +203,6 @@ func execute_active(
 			if target == null or target.owner == card.owner or engine.get_building_at(t1.x, t1.y) != null:
 				return {"handled": true, "events": events}
 			card.active_used_this_turn = true
-			card.attack_chances -= 1
 			engine.clear_slot(t1.x, t1.y, target)
 			engine.set_card_at(t2.x, t2.y, target)
 			events.append(GameEvent.make(GameEvent.Type.MOVE, {
