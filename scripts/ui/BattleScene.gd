@@ -1,6 +1,9 @@
 class_name BattleScene
 extends Control
 
+const TutorialGuide := preload("res://scripts/core/TutorialGuide.gd")
+const TutorialDemoPlayer := preload("res://scripts/core/TutorialDemoPlayer.gd")
+
 ## 1단계(하스스톤풍 전장 레이아웃 & 드래그/타겟팅 인터랙션) +
 ## 2단계(EventQueuePlayer 기반 비동기 순차 연출) 통합 메인 씬.
 
@@ -60,6 +63,18 @@ var _tutorial_cleared: bool = false
 var _hand_viewer_player: int = 1
 var _waiting_hotseat_confirm: bool = false
 var _pending_hotseat_switch: bool = false
+
+enum TutorialGate { PASSTHROUGH, ALLOW, WRONG, BUSY }
+
+# 튜토리얼 가이드 / 예시 재생 상태
+var _tutorial_solution_cursor: int = 0
+var _tutorial_demo_active: bool = false
+var _tutorial_wrong_active: bool = false
+var _tutorial_intro_pending: bool = false
+var _tutorial_demo_gen: int = 0
+var _demo_layer: Control
+var _demo_player: TutorialDemoPlayer
+var _demo_event_player: EventQueuePlayer
 
 # 공존 뒤집기 상태
 var _flipped_cells := {} # { Vector2i: bool } true면 비우선(뒷면) 카드 표시 중
@@ -123,10 +138,30 @@ func _on_viewport_resized() -> void:
 func _start_match() -> void:
 	_cancel_drag()
 	_cancel_pending_target()
+	if _input_ctrl != null:
+		_input_ctrl.selected_token_id = -1
+		_rebuild_active_buttons()
 	event_player.clear()
 	_clear_visuals()
 	_tutorial_step_idx = 0
 	_tutorial_cleared = false
+	_tutorial_solution_cursor = 0
+	_tutorial_demo_active = false
+	_tutorial_wrong_active = false
+	_tutorial_intro_pending = false
+	_tutorial_demo_gen += 1
+	if _demo_event_player != null:
+		_demo_event_player.clear()
+	if _demo_player != null:
+		_demo_player.cleanup()
+	if _demo_layer != null:
+		_demo_layer.visible = false
+	if _token_layer != null:
+		_token_layer.visible = true
+	if _player_hand != null:
+		_player_hand.visible = true
+	if _opponent_hand != null:
+		_opponent_hand.visible = true
 	_waiting_hotseat_confirm = false
 	_pending_hotseat_switch = false
 	_hand_viewer_player = 1
@@ -143,6 +178,7 @@ func _start_match() -> void:
 	if _match_mode == "tutorial":
 		var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
 		var st: Dictionary = ts.get_stage(_tutorial_stage_idx)
+		_tutorial_intro_pending = TutorialGuide.is_guided_stage(_tutorial_stage_idx)
 		_p1_race_pick = str(st["p1_race"])
 		_p2_race_pick = str(st["p2_race"])
 		if _overlays != null:
@@ -159,6 +195,11 @@ func _start_match() -> void:
 	if sound_mgr != null:
 		sound_mgr.play_race_battle_bgm(_p1_race_pick, 0.35)
 	_apply_board_race_themes(_p1_race_pick, _p2_race_pick)
+	var show_coords := (_match_mode != "tutorial")
+	for r in GameEngine.ROWS:
+		for c in GameEngine.COLS:
+			if _tiles.size() > r and _tiles[r].size() > c:
+				_tiles[r][c].set_coord_label_visible(show_coords)
 	event_player.enqueue(events)
 
 
@@ -358,12 +399,29 @@ func _build_battlefield_ui() -> void:
 	_overlays.hotseat_confirmed.connect(_on_hotseat_confirmed)
 	_overlays.tutorial_retry_requested.connect(_start_match)
 	_overlays.tutorial_next_requested.connect(_on_tutorial_next_stage)
-	_overlays.forced_reckoning_confirmed.connect(_execute_end_turn)
+	_overlays.tutorial_replay_requested.connect(func() -> void: _play_tutorial_demo(_tutorial_solution_cursor))
+	_overlays.forced_reckoning_confirmed.connect(_on_forced_reckoning_confirmed)
+	_overlays.forced_reckoning_cancelled.connect(_on_forced_reckoning_cancelled)
 
 	var in_script := load("res://scripts/ui/BattleInputController.gd") as GDScript
 	_input_ctrl = in_script.new()
 	add_child(_input_ctrl)
 	_input_ctrl.setup(self)
+
+	_demo_layer = Control.new()
+	_demo_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_demo_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_demo_layer.z_index = 300
+	_demo_layer.visible = false
+	add_child(_demo_layer)
+
+	_demo_player = TutorialDemoPlayer.new()
+	add_child(_demo_player)
+	_demo_player.setup(self, _demo_layer)
+
+	_demo_event_player = EventQueuePlayer.new()
+	add_child(_demo_event_player)
+	_demo_event_player.set_handler(_demo_player.handle_event)
 
 
 func _build_left_hud() -> void:
@@ -742,11 +800,201 @@ func _on_tutorial_next_stage() -> void:
 func _can_player_interact() -> bool:
 	if event_player.is_playing or engine.is_game_over or _waiting_hotseat_confirm or _tutorial_cleared:
 		return false
+	if _tutorial_demo_active or _tutorial_wrong_active:
+		return false
 	return engine.current_player == _active_human_player()
+
+
+func try_tutorial_action(action: Dictionary) -> TutorialGate:
+	if _match_mode != "tutorial":
+		return TutorialGate.PASSTHROUGH
+	if not TutorialGuide.is_guided_stage(_tutorial_stage_idx):
+		return TutorialGate.PASSTHROUGH
+	if _tutorial_demo_active or _tutorial_wrong_active:
+		return TutorialGate.BUSY
+	if TutorialGuide.action_matches(engine, _tutorial_stage_idx, _tutorial_step_idx, _tutorial_solution_cursor, action):
+		_tutorial_solution_cursor += 1
+		if _overlays != null:
+			_overlays.hide_tutorial_wrong_marker()
+		return TutorialGate.ALLOW
+	_handle_tutorial_wrong(action)
+	return TutorialGate.WRONG
+
+
+func _handle_tutorial_wrong(action: Dictionary) -> void:
+	if _tutorial_wrong_active or _tutorial_demo_active:
+		return
+	_tutorial_demo_gen += 1
+	var my_gen := _tutorial_demo_gen
+	_cancel_drag()
+	_cancel_pending_target()
+	_tutorial_wrong_active = true
+	_refresh_controls_state()
+
+	var marker_pos: Vector2 = _overlays.get_tutorial_hud_center_global() if _overlays != null else Vector2(640, 120)
+	var to_v: Variant = action.get("to", Vector2i(-1, -1))
+	var to_cell: Vector2i = TutorialGuide._to_vec2i(to_v)
+	if to_cell.x >= 0 and to_cell.x < GameEngine.ROWS and to_cell.y >= 0 and to_cell.y < GameEngine.COLS:
+		if _tiles.size() > to_cell.x and _tiles[to_cell.x].size() > to_cell.y:
+			marker_pos = _tiles[to_cell.x][to_cell.y].get_center_global()
+
+	var msg := TutorialGuide.wrong_message(_tutorial_stage_idx, _tutorial_step_idx, _tutorial_solution_cursor)
+	if _overlays != null:
+		_overlays.show_tutorial_wrong_marker(marker_pos, msg)
+	if sound_mgr != null:
+		sound_mgr.play_sfx("shield_block", 0.02, -4.0)
+
+	await get_tree().create_timer(_dur(0.65)).timeout
+	if my_gen != _tutorial_demo_gen:
+		return
+	_tutorial_wrong_active = false
+	if _overlays != null:
+		_overlays.hide_tutorial_wrong_marker()
+	_play_tutorial_demo(_tutorial_solution_cursor)
+
+
+func _handle_tutorial_wrong_current() -> void:
+	_handle_tutorial_wrong({"kind": "invalid"})
+
+
+func _play_tutorial_demo(from_cursor: int = 0) -> void:
+	if _match_mode != "tutorial" or _tutorial_cleared or _tutorial_demo_active:
+		return
+	if not TutorialGuide.is_guided_stage(_tutorial_stage_idx):
+		return
+	var demo_engine := TutorialGuide.build_demo_engine(_tutorial_stage_idx, _tutorial_step_idx, from_cursor)
+	var actions := TutorialGuide.remaining_actions(_tutorial_stage_idx, _tutorial_step_idx, from_cursor)
+	if actions.is_empty():
+		_refresh_tutorial_focus()
+		_refresh_controls_state()
+		return
+
+	_tutorial_demo_gen += 1
+	var my_gen := _tutorial_demo_gen
+	_tutorial_demo_active = true
+	_refresh_controls_state()
+
+	if _demo_event_player != null:
+		_demo_event_player.clear()
+	if _demo_player != null:
+		_demo_player.prepare(demo_engine)
+	if _token_layer != null:
+		_token_layer.visible = false
+	if _player_hand != null:
+		_player_hand.visible = false
+	if _opponent_hand != null:
+		_opponent_hand.visible = false
+	if _demo_layer != null:
+		_demo_layer.visible = true
+
+	for i in range(from_cursor, from_cursor + actions.size()):
+		if my_gen != _tutorial_demo_gen:
+			return
+		var cues := TutorialGuide.get_demo_cues_for_cursor(_tutorial_stage_idx, _tutorial_step_idx, i)
+		for cue in cues:
+			if my_gen != _tutorial_demo_gen or _match_mode != "tutorial" or _tutorial_cleared:
+				return
+			_apply_tutorial_demo_cue(cue)
+			await get_tree().create_timer(_dur(0.45)).timeout
+			if my_gen != _tutorial_demo_gen:
+				return
+
+		if my_gen != _tutorial_demo_gen or _match_mode != "tutorial" or _tutorial_cleared:
+			return
+
+		if _demo_player != null:
+			_demo_player.clear_lifts()
+		var evs := TutorialGuide.apply_action(demo_engine, actions[i - from_cursor])
+		if not evs.is_empty() and _demo_event_player != null:
+			_demo_event_player.enqueue(evs)
+			if _demo_event_player.is_playing:
+				await _demo_event_player.playback_finished
+			if my_gen != _tutorial_demo_gen:
+				return
+			await get_tree().create_timer(_dur(0.20)).timeout
+			if my_gen != _tutorial_demo_gen:
+				return
+
+	if my_gen != _tutorial_demo_gen:
+		return
+	if _demo_event_player != null:
+		_demo_event_player.clear()
+	if _demo_player != null:
+		_demo_player.cleanup()
+
+	if _demo_layer != null:
+		_demo_layer.visible = false
+	if _token_layer != null:
+		_token_layer.visible = true
+	if _player_hand != null:
+		_player_hand.visible = true
+	if _opponent_hand != null:
+		_opponent_hand.visible = true
+
+	for r in GameEngine.ROWS:
+		for c in GameEngine.COLS:
+			if _tiles.size() > r and _tiles[r].size() > c:
+				_tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
+	if _overlays != null:
+		_overlays.hide_tutorial_demo_banner()
+	_tutorial_demo_active = false
+	_refresh_tutorial_focus()
+	_refresh_controls_state()
+
+
+func _apply_tutorial_demo_cue(cue: Dictionary) -> void:
+	var cue_type := str(cue.get("cue", ""))
+	var txt := str(cue.get("text", ""))
+	if txt != "" and _overlays != null:
+		_overlays.show_tutorial_demo_banner(txt)
+
+	match cue_type:
+		"cells":
+			var cells: Array = cue.get("cells", [])
+			var is_red := str(cue.get("color", "green")) in ["red", "orange"]
+			var h := BoardTile.Highlight.ATTACK if is_red else BoardTile.Highlight.PLAY_OR_MOVE
+			for r in GameEngine.ROWS:
+				for c in GameEngine.COLS:
+					if _tiles.size() > r and _tiles[r].size() > c:
+						var pos := Vector2i(r, c)
+						_tiles[r][c].set_highlight(h if cells.has(pos) else BoardTile.Highlight.NONE)
+		"token":
+			var cid := str(cue.get("card_id", ""))
+			var from_pos := TutorialGuide._to_vec2i(cue.get("from", Vector2i(-1, -1)))
+			if _demo_player != null:
+				_demo_player.pulse_token(cid, from_pos)
+		"hand":
+			var cid := str(cue.get("card_id", ""))
+			if _demo_player != null:
+				_demo_player.pulse_hand(cid)
+		"pile":
+			var cat := TutorialGuide.category_from_string(str(cue.get("category", "unit")))
+			if _demo_player != null:
+				_demo_player.pulse_pile(cat)
+		"chip":
+			if _overlays != null:
+				_overlays.pulse_tutorial_action(int(cue.get("index", 0)))
+		"button":
+			if _overlays != null:
+				_overlays.pulse_tutorial_button(str(cue.get("which", "")))
+		"pips":
+			var pips: Array = cue.get("pips", ["move", "attack"])
+			for tid in _tokens_by_id.keys():
+				var tok: BoardToken = _tokens_by_id[tid]
+				if is_instance_valid(tok) and tok.card_data != null and tok.card_data.owner == 1:
+					tok.set_tutorial_pip_highlight(pips)
 
 
 func _on_draw_pile_clicked(cat: CardData.Category) -> void:
 	if not _can_player_interact() or engine.phase != GameEngine.Phase.DRAW:
+		return
+	var cat_str := "unit"
+	if cat == CardData.Category.BUILDING:
+		cat_str = "building"
+	elif cat == CardData.Category.MAGIC:
+		cat_str = "magic"
+	var gate := try_tutorial_action({"kind": "draw", "category": cat_str})
+	if gate == TutorialGate.WRONG or gate == TutorialGate.BUSY:
 		return
 	var ap := _active_human_player()
 	if engine.get_deck_count(ap, cat) <= 0:
@@ -763,10 +1011,27 @@ func _on_draw_pile_clicked(cat: CardData.Category) -> void:
 func _on_end_turn_pressed() -> void:
 	if not _can_player_interact() or engine.phase != GameEngine.Phase.PLAY:
 		return
+	var end_kind := "end_turn_intent" if engine.can_request_forced_reckoning() else "end_turn"
+	var gate := try_tutorial_action({"kind": end_kind})
+	if gate == TutorialGate.WRONG or gate == TutorialGate.BUSY:
+		return
 	if engine.can_request_forced_reckoning() and _overlays != null:
 		_overlays.show_forced_reckoning_confirm()
 		return
 	_execute_end_turn()
+
+
+func _on_forced_reckoning_confirmed() -> void:
+	var gate := try_tutorial_action({"kind": "confirm_reckoning"})
+	if gate == TutorialGate.WRONG or gate == TutorialGate.BUSY:
+		return
+	_execute_end_turn()
+
+
+func _on_forced_reckoning_cancelled() -> void:
+	if _match_mode == "tutorial" and TutorialGuide.is_guided_stage(_tutorial_stage_idx):
+		_tutorial_solution_cursor = maxi(0, _tutorial_solution_cursor - 1)
+		_handle_tutorial_wrong({"kind": "confirm_reckoning_cancel"})
 
 
 func _execute_end_turn() -> void:
@@ -890,14 +1155,26 @@ func _on_playback_finished() -> void:
 	_sync_all_board_visuals()
 	if _match_mode == "tutorial" and not _tutorial_cleared:
 		var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
+		var guided := TutorialGuide.is_guided_stage(_tutorial_stage_idx)
+		if guided and _tutorial_intro_pending:
+			_tutorial_intro_pending = false
+			_play_tutorial_demo(0)
+			return
 		var step_cnt: int = ts.get_step_count(_tutorial_stage_idx)
-		while _tutorial_step_idx < step_cnt and ts.check_step_completed(engine, _tutorial_stage_idx, _tutorial_step_idx):
+		while _tutorial_step_idx < step_cnt and (
+			TutorialGuide.is_route_complete(_tutorial_stage_idx, _tutorial_step_idx, _tutorial_solution_cursor, engine) if guided
+			else ts.check_step_completed(engine, _tutorial_stage_idx, _tutorial_step_idx)
+		):
 			if _tutorial_step_idx + 1 < step_cnt:
 				_tutorial_step_idx += 1
+				_tutorial_solution_cursor = 0
 				var st_step: Dictionary = ts.get_stage(_tutorial_stage_idx)
 				var step_data: Dictionary = ts.get_step(_tutorial_stage_idx, _tutorial_step_idx)
 				if _overlays != null:
 					_overlays.show_tutorial_hud(st_step, _tutorial_step_idx, step_cnt, step_data)
+				if guided:
+					_play_tutorial_demo(0)
+					return
 			else:
 				_tutorial_cleared = true
 				var st: Dictionary = ts.get_stage(_tutorial_stage_idx)
@@ -1136,6 +1413,7 @@ func _handle_event(ev: GameEvent) -> void:
 			var fx_tag: String = str(ev.payload.get("fx_tag", ""))
 			var tok: BoardToken = _tokens_by_id.get(card.id)
 			if is_instance_valid(tok):
+				tok.set_selected_lift(false)
 				tok.grid_pos = Vector2i(to_r, to_c)
 				var dest := _get_token_slot_global_pos(to_r, to_c, card.category)
 				if fx_tag == "nonstop_ram":
@@ -1741,15 +2019,29 @@ func _go_to_lobby() -> void:
 
 
 func _refresh_tutorial_focus() -> void:
-	if _match_mode != "tutorial" or _tutorial_cleared:
+	if _match_mode != "tutorial" or _tutorial_cleared or _tutorial_demo_active or _tutorial_wrong_active:
 		return
 	var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
 	var step_data: Dictionary = ts.get_step(_tutorial_stage_idx, _tutorial_step_idx)
-	var cells: Array = step_data.get("focus_cells", [])
+	var move_cells: Array = step_data.get("focus_move_cells", [])
+	var attack_cells: Array = step_data.get("focus_attack_cells", [])
+	var legacy_cells: Array = step_data.get("focus_cells", [])
 	for r in GameEngine.ROWS:
 		for c in GameEngine.COLS:
 			if _tiles.size() > r and _tiles[r].size() > c:
-				_tiles[r][c].set_highlight(BoardTile.Highlight.PLAY_OR_MOVE if cells.has(Vector2i(r, c)) else BoardTile.Highlight.NONE)
+				var pos := Vector2i(r, c)
+				var h := BoardTile.Highlight.NONE
+				if attack_cells.has(pos):
+					h = BoardTile.Highlight.ATTACK
+				elif move_cells.has(pos) or legacy_cells.has(pos):
+					h = BoardTile.Highlight.PLAY_OR_MOVE
+				_tiles[r][c].set_highlight(h)
+	var pips: Array = step_data.get("highlight_pips", [])
+	for tid in _tokens_by_id.keys():
+		var tok: BoardToken = _tokens_by_id[tid]
+		if is_instance_valid(tok) and tok.card_data != null:
+			var should_highlight := (tok.card_data.owner == 1) and not pips.is_empty()
+			tok.set_tutorial_pip_highlight(pips if should_highlight else [])
 
 
 func _refresh_race_modal_buttons() -> void:
@@ -1892,6 +2184,7 @@ func _sync_all_board_visuals() -> void:
 			var front_card := _get_front_card_at(r, c)
 			var is_visible_face := (co_mode == "") or (front_card == tok.card_data)
 			tok.visible = is_visible_face
+			tok.set_selected_lift(false)
 			tok.scale = Vector2.ONE
 			tok.z_index = 42 if is_visible_face else 38
 			tok.global_position = _get_token_slot_global_pos(r, c, tok.card_data.category)
@@ -2138,6 +2431,9 @@ func _show_banner(text: String, hold_sec: float) -> void:
 
 
 func _show_warning_notice(msg: String) -> void:
+	if _match_mode == "tutorial" and TutorialGuide.is_guided_stage(_tutorial_stage_idx) and not _tutorial_cleared:
+		_handle_tutorial_wrong_current()
+		return
 	if msg == "" or _overlays == null:
 		return
 	_overlays.show_warning(msg)

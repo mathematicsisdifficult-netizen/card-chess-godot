@@ -854,6 +854,7 @@ class CoexistDecal extends Control:
 class ActionPip extends Control:
 	var kind: String = "move"
 	var _t: float = 0.0
+	var _tutorial_ring: bool = false
 
 	func _init(p_kind: String) -> void:
 		kind = p_kind
@@ -861,6 +862,10 @@ class ActionPip extends Control:
 		size = Vector2(16, 16)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		visible = false
+
+	func set_tutorial_ring(enabled: bool) -> void:
+		_tutorial_ring = enabled
+		queue_redraw()
 
 	func _process(delta: float) -> void:
 		if visible:
@@ -883,6 +888,18 @@ class ActionPip extends Control:
 		var facet := PackedVector2Array([c + Vector2(0, -5.0), c + Vector2(5.0, 0), c])
 		draw_colored_polygon(facet, light)
 		draw_circle(c + Vector2(-1.6, -2.0), 1.4, Color(1.0, 1.0, 1.0, 0.95))
+		if _tutorial_ring:
+			var ring_r := 9.5 + 1.5 * sin(_t * 1.4)
+			var ring_col := Color(base.r, base.g, base.b, 0.95)
+			draw_arc(c, ring_r, 0.0, TAU, 24, ring_col, 2.2)
+			draw_arc(c, ring_r + 2.5, 0.0, TAU, 24, Color(light.r, light.g, light.b, 0.55), 1.2)
+
+
+func set_tutorial_pip_highlight(pips: Array) -> void:
+	if _move_dot != null:
+		_move_dot.set_tutorial_ring(pips.has("move"))
+	if _atk_dot != null:
+		_atk_dot.set_tutorial_ring(pips.has("attack"))
 
 
 func _refresh_action_badge() -> void:

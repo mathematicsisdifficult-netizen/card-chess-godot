@@ -11,6 +11,7 @@ signal event_started(event: GameEvent)
 var _queue: Array[GameEvent] = []
 var is_playing: bool = false
 var _handler: Callable
+var _gen: int = 0
 
 
 func set_handler(handler: Callable) -> void:
@@ -27,18 +28,25 @@ func enqueue(events: Array[GameEvent]) -> void:
 
 
 func clear() -> void:
+	_gen += 1
 	_queue.clear()
+	is_playing = false
 
 
 func _drain_queue() -> void:
+	var my_gen := _gen
 	is_playing = true
 	playback_started.emit()
 
 	while not _queue.is_empty():
+		if my_gen != _gen:
+			return
 		var ev: GameEvent = _queue.pop_front()
 		event_started.emit(ev)
 		if _handler.is_valid():
 			await _handler.call(ev)
+		if my_gen != _gen:
+			return
 
 	is_playing = false
 	playback_finished.emit()

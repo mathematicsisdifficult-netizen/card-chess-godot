@@ -1,6 +1,8 @@
 class_name BattleInputController
 extends Node
 
+const TutorialGuide := preload("res://scripts/core/TutorialGuide.gd")
+
 ## BattleScene에서 분리된 입력 / 드래그 / 타겟팅 / 전투·마법 미리보기 / 액티브 버튼 전담 컨트롤러
 ## - 손패 카드 드래그, 보드 토큰 이동·공격 드래그, 2단계 마법/액티브 대상 지정
 ## - 공격 및 마법 타겟 호버 시 예상 결과 배지 표시
@@ -38,10 +40,19 @@ func on_hand_card_drag_started(card_view: CardView) -> void:
 		return
 	if _battle.event_player.is_playing or _battle.engine.is_game_over or _battle._waiting_hotseat_confirm or _battle._tutorial_cleared:
 		return
+	if _battle._tutorial_demo_active or _battle._tutorial_wrong_active:
+		return
 	var ap := _battle._active_human_player()
 	if _battle.engine.current_player != ap or _battle.engine.phase != GameEngine.Phase.PLAY:
 		_battle._show_warning_notice(_battle.engine.explain_cannot_play_card(ap, card_view.card_data, -1, -1))
 		return
+	if _battle._match_mode == "tutorial" and TutorialGuide.is_guided_stage(_battle._tutorial_stage_idx):
+		var sol := TutorialGuide.get_solution(_battle._tutorial_stage_idx, _battle._tutorial_step_idx)
+		var cur := _battle._tutorial_solution_cursor
+		var ok_card := cur >= 0 and cur < sol.size() and str(sol[cur].get("kind", "")) == "play" and str(sol[cur].get("card_id", "")) == card_view.card_data.card_id
+		if not ok_card:
+			_battle._handle_tutorial_wrong({"kind": "play", "card_id": card_view.card_data.card_id})
+			return
 
 	cancel_drag()
 	_drag_mode = DragMode.HAND_CARD
@@ -97,6 +108,8 @@ func on_token_drag_started(token: BoardToken) -> void:
 	if _battle == null:
 		return
 	if _battle.event_player.is_playing or _battle.engine.is_game_over or not _pending_target.is_empty():
+		return
+	if _battle._tutorial_demo_active or _battle._tutorial_wrong_active:
 		return
 	if token.card_data == null:
 		return
@@ -217,18 +230,58 @@ func _finish_drag(drop_cell: Vector2i) -> void:
 						"highlight": BoardTile.Highlight.ATTACK if s_kind == "head_on_collision" else BoardTile.Highlight.PLAY_OR_MOVE,
 					})
 					return
+				var play_action := {
+					"kind": "play",
+					"card_id": card.card_id,
+					"hand_index": _battle.engine.hands[ap].find(card),
+					"to": drop_cell,
+				}
+				var p_gate := _battle.try_tutorial_action(play_action)
+				if p_gate == _battle.TutorialGate.WRONG or p_gate == _battle.TutorialGate.BUSY:
+					cancel_drag()
+					return
 				events = _battle.engine.play_card(ap, card.id, drop_cell.x, drop_cell.y)
 			else:
+				if _battle._match_mode == "tutorial" and TutorialGuide.is_guided_stage(_battle._tutorial_stage_idx):
+					cancel_drag()
+					_battle._handle_tutorial_wrong({"kind": "play", "card_id": card.card_id, "to": drop_cell})
+					return
 				warn_msg = _battle.engine.explain_cannot_play_card(ap, card, drop_cell.x, drop_cell.y)
 	elif _drag_mode == DragMode.BOARD_TOKEN and is_instance_valid(_dragged_token):
 		var cid := _dragged_token.card_data.id
+		var c_str_id := _dragged_token.card_data.card_id
+		var c_name := _dragged_token.card_data.name
 		var orig_pos := _dragged_token.grid_pos
 		if drop_cell != Vector2i(-1, -1) and drop_cell != orig_pos:
 			if _valid_attack_cells.has(drop_cell):
+				var a_gate := _battle.try_tutorial_action({
+					"kind": "attack",
+					"card_id": c_str_id,
+					"card_name": c_name,
+					"from": orig_pos,
+					"to": drop_cell,
+				})
+				if a_gate == _battle.TutorialGate.WRONG or a_gate == _battle.TutorialGate.BUSY:
+					cancel_drag()
+					return
 				events = _battle.engine.attack_piece(cid, drop_cell.x, drop_cell.y)
 			elif _valid_move_cells.has(drop_cell):
+				var m_gate := _battle.try_tutorial_action({
+					"kind": "move",
+					"card_id": c_str_id,
+					"card_name": c_name,
+					"from": orig_pos,
+					"to": drop_cell,
+				})
+				if m_gate == _battle.TutorialGate.WRONG or m_gate == _battle.TutorialGate.BUSY:
+					cancel_drag()
+					return
 				events = _battle.engine.move_piece(cid, drop_cell.x, drop_cell.y)
 			else:
+				if _battle._match_mode == "tutorial" and TutorialGuide.is_guided_stage(_battle._tutorial_stage_idx):
+					cancel_drag()
+					_battle._handle_tutorial_wrong({"kind": "move", "card_id": c_str_id, "card_name": c_name, "from": orig_pos, "to": drop_cell})
+					return
 				warn_msg = _battle.engine.explain_cannot_board_action(cid, drop_cell.x, drop_cell.y)
 
 	cancel_drag()
@@ -455,9 +508,27 @@ func _clear_sun_pulse_preview() -> void:
 
 
 func on_active_button_pressed(card_id: int, active_id: String, steps: int) -> void:
+	if _battle == null or not _battle._can_player_interact():
+		return
 	cancel_drag()
 	cancel_pending_target()
 	if steps == 0:
+		var found := _battle.engine.find_card_on_board(card_id)
+		var src_card: CardData = found.get("card") as CardData if not found.is_empty() else null
+		var src_cid := str(src_card.card_id) if src_card != null else ""
+		var src_cname := str(src_card.name) if src_card != null else ""
+		var from_pos := Vector2i(int(found.get("r", -1)), int(found.get("c", -1))) if not found.is_empty() else Vector2i(-1, -1)
+		var gate := _battle.try_tutorial_action({
+			"kind": "active",
+			"card_id": src_cid,
+			"card_name": src_cname,
+			"from": from_pos,
+			"active_id": active_id,
+			"t1": Vector2i(-1, -1),
+			"t2": Vector2i(-1, -1),
+		})
+		if gate == _battle.TutorialGate.WRONG or gate == _battle.TutorialGate.BUSY:
+			return
 		_clear_sun_pulse_preview()
 		var evs := _battle.engine.execute_active(card_id, active_id)
 		selected_token_id = -1
@@ -606,6 +677,24 @@ func _handle_pending_target_click(cell: Vector2i) -> void:
 		else:
 			var t1: Vector2i = _pending_target.get("t1", cell)
 			var t2: Vector2i = cell if steps == 2 else Vector2i(-1, -1)
+			var found_act := _battle.engine.find_card_on_board(cid)
+			var src_card: CardData = found_act.get("card") as CardData if not found_act.is_empty() else null
+			var src_cid := str(src_card.card_id) if src_card != null else ""
+			var src_cname := str(src_card.name) if src_card != null else ""
+			var from_pos := Vector2i(int(found_act.get("r", -1)), int(found_act.get("c", -1))) if not found_act.is_empty() else Vector2i(-1, -1)
+			var act_gate := _battle.try_tutorial_action({
+				"kind": "active",
+				"card_id": src_cid,
+				"card_name": src_cname,
+				"from": from_pos,
+				"active_id": aid,
+				"t1": t1,
+				"t2": t2,
+				"to": cell,
+			})
+			if act_gate == _battle.TutorialGate.WRONG or act_gate == _battle.TutorialGate.BUSY:
+				cancel_pending_target()
+				return
 			cancel_pending_target()
 			selected_token_id = -1
 			rebuild_active_buttons()

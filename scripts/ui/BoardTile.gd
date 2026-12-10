@@ -20,6 +20,7 @@ var _highlight_overlay: Panel
 var _range_draw: Control
 var _show_attack_range: bool = false
 var _range_is_preview_only: bool = false
+var _coord_visible: bool = true
 
 
 func _init() -> void:
@@ -47,6 +48,7 @@ func _ready() -> void:
 	_coord_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.24))
 	_coord_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_coord_label.text = "%d,%d" % [grid_pos.x + 1, grid_pos.y + 1]
+	_coord_label.visible = _coord_visible
 	add_child(_coord_label)
 
 	_highlight_overlay = Panel.new()
@@ -69,6 +71,12 @@ func _ready() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		tile_pressed.emit(grid_pos)
+
+
+func set_coord_label_visible(p_visible: bool) -> void:
+	_coord_visible = p_visible
+	if _coord_label != null:
+		_coord_label.visible = p_visible
 
 
 func set_owner_visual(p_owner: int) -> void:

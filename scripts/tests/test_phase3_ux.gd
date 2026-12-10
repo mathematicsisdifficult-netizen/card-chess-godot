@@ -23,6 +23,9 @@ func _initialize() -> void:
 	_test_profile_store_tutorials()
 	_test_tutorial_all_25_stages_setup()
 	_test_tutorial_key_flows()
+	_test_guided_basic_tutorials()
+	_test_demo_replay_state()
+	_test_retry_and_multistep_chaining()
 	_test_strategy_tutorials()
 	_test_ui_scripts_load()
 
@@ -73,7 +76,7 @@ func _test_profile_store_tutorials() -> void:
 func _test_tutorial_all_25_stages_setup() -> void:
 	var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
 	_assert(ts.get_categories().size() == 5, "Tutorial has 5 categories (0..4)")
-	_assert(ts.get_stage_count() == 39, "Tutorial has 39 stages (25 beginner + 14 strategy)")
+	_assert(ts.get_stage_count() == 40, "Tutorial has 40 stages (26 beginner + 14 strategy)")
 	for i in range(ts.get_stage_count()):
 		var st: Dictionary = ts.get_stage(i)
 		var eng := GameEngine.new()
@@ -95,39 +98,51 @@ func _test_tutorial_key_flows() -> void:
 	e01.play_card(1, (e01.hands[1][0] as CardData).id, 3, 0)
 	_assert(ts.check_objective(e01, idx01), "0.1 cleared by placing drawn card on home row")
 
-	# 0.4 승리 규칙 (9칸 점령)
+	# 0.2 카드 위 색 점 보기
+	var idx02: int = ts.get_stage_index_by_id("tut_0_2_action_pips")
+	var e02 := GameEngine.new()
+	var evs02: Array = ts.setup_stage(e02, idx02)
+	_assert(not evs02.is_empty(), "0.2 emits setup events")
+	_assert(not ts.check_step_completed(e02, idx02, 0), "0.2 not cleared initially")
+	var u02 := e02.get_unit_at(3, 1)
+	_assert(u02 != null and u02.card_id == "orc_double_blade", "0.2 has ally warrior")
+	_assert(u02.move_chances > 0 and u02.attack_chances > 0, "0.2 shows move and attack pips")
+	_assert(e02.move_piece(u02.id, 3, 0).size() > 0, "0.2 accepts guided move")
+	_assert(ts.check_step_completed(e02, idx02, 0), "0.2 cleared after moving to highlighted cell")
+
+	# 0.5 승리 규칙 (9칸 점령)
 	var idx04: int = ts.get_stage_index_by_id("tut_0_4_victory_rules")
 	var e04 := GameEngine.new()
 	ts.setup_stage(e04, idx04)
 	e04.play_card(1, (e04.hands[1][0] as CardData).id, 3, 0)
-	_assert(ts.check_objective(e04, idx04), "0.4 cleared by 9-tile capture victory")
+	_assert(ts.check_objective(e04, idx04), "0.5 cleared by 9-tile capture victory")
 
-	# 0.6 수용과 수용 해제
+	# 0.7 수용과 수용 해제
 	var idx06: int = ts.get_stage_index_by_id("tut_0_6_housing")
 	var e06 := GameEngine.new()
 	ts.setup_stage(e06, idx06)
 	var p06 := e06.get_unit_at(3, 2)
 	e06.move_piece(p06.id, 3, 1)
-	_assert(ts.check_step_completed(e06, idx06, 0), "0.6 step 0 cleared by housing into temple")
+	_assert(ts.check_step_completed(e06, idx06, 0), "0.7 step 0 cleared by housing into temple")
 	e06.execute_active(p06.id, "unboard", Vector2i(3, 2))
-	_assert(ts.check_objective(e06, idx06), "0.6 cleared by unboarding from temple")
+	_assert(ts.check_objective(e06, idx06), "0.7 cleared by unboarding from temple")
 
-	# 0.7 프로모션
+	# 0.8 프로모션
 	var idx07: int = ts.get_stage_index_by_id("tut_0_7_promotion")
 	var e07 := GameEngine.new()
 	ts.setup_stage(e07, idx07)
 	var u07 := e07.get_unit_at(0, 1)
 	e07.execute_active(u07.id, "promote")
-	_assert(ts.check_objective(e07, idx07), "0.7 cleared by promoting on enemy home row")
+	_assert(ts.check_objective(e07, idx07), "0.8 cleared by promoting on enemy home row")
 
-	# 0.8 데스드로우 (강제계가)
+	# 0.9 데스드로우 (강제계가)
 	var idx08: int = ts.get_stage_index_by_id("tut_0_8_dead_draw")
 	var e08 := GameEngine.new()
 	ts.setup_stage(e08, idx08)
 	e08.end_turn()
-	_assert(e08.forced_reckoning_final_turn and not e08.is_game_over, "0.8 P1 request sets forced_reckoning_final_turn")
+	_assert(e08.forced_reckoning_final_turn and not e08.is_game_over, "0.9 P1 request sets forced_reckoning_final_turn")
 	e08.end_turn()
-	_assert(ts.check_objective(e08, idx08), "0.8 cleared when P1 wins by forced reckoning")
+	_assert(ts.check_objective(e08, idx08), "0.9 cleared when P1 wins by forced reckoning")
 
 	# 1.3 도살과 고기
 	var idx13: int = ts.get_stage_index_by_id("tut_1_3_slaughter_meat")
@@ -206,6 +221,242 @@ func _test_tutorial_key_flows() -> void:
 	var tr33 := e33.get_unit_at(3, 1)
 	e33.execute_active(tr33.id, "nonstop_ram", Vector2i(0, 1))
 	_assert(ts.check_objective(e33, idx33), "3.3 cleared by nonstop ramming to (0,1)")
+
+
+func _test_guided_basic_tutorials() -> void:
+	var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
+	var tg := load("res://scripts/core/TutorialGuide.gd") as GDScript
+
+	# 1. category 0~3 (26개)만 guided이고 모든 step이 solution/demo를 1개 이상 가짐
+	var guided_count := 0
+	var strategy_count := 0
+	for i in range(ts.get_stage_count()):
+		var st: Dictionary = ts.get_stage(i)
+		var cat := int(st.get("category", -1))
+		var is_cat03 := cat >= 0 and cat <= 3
+		if is_cat03:
+			guided_count += 1
+		elif cat == 4:
+			strategy_count += 1
+		_assert(tg.is_guided_stage(i) == is_cat03, "is_guided_stage(%s) == %s" % [str(st["id"]), str(is_cat03)])
+		if is_cat03:
+			var sc: int = ts.get_step_count(i)
+			for s in range(sc):
+				_assert(not tg.get_solution(i, s).is_empty(), "Guided %s step %d has solution" % [str(st["id"]), s])
+				_assert(not tg.get_demo_cues(i, s, 0).is_empty(), "Guided %s step %d has demo" % [str(st["id"]), s])
+	_assert(ts.get_stage_count() == 40, "40 stages")
+	_assert(guided_count == 26, "Categories 0-3 are guided (26)")
+	_assert(strategy_count == 14, "Category 4 remains free (14)")
+
+	# 1-b. category 1~3 (16개) 정답 시퀀스 실행 시 실제 클리어 검증
+	for i in range(ts.get_stage_count()):
+		var st: Dictionary = ts.get_stage(i)
+		var cat := int(st.get("category", -1))
+		if cat < 1 or cat > 3:
+			continue
+		var eng := GameEngine.new()
+		ts.setup_stage(eng, i)
+		var sc: int = ts.get_step_count(i)
+		for s in range(sc):
+			var sol: Array = tg.get_solution(i, s)
+			for c_i in range(sol.size()):
+				var act: Dictionary = sol[c_i]
+				_assert(tg.action_matches(eng, i, s, c_i, act), "%s step %d cursor %d action_matches" % [str(st["id"]), s, c_i])
+				tg.apply_action(eng, act)
+			_assert(tg.is_route_complete(i, s, sol.size(), eng), "%s step %d route complete" % [str(st["id"]), s])
+
+	# 2. 0.0: (3,2) 오답 거부, (3,0) 정답 허용 및 클리어
+	var idx00: int = ts.get_stage_index_by_id("tut_0_0_start")
+	var e00 := GameEngine.new()
+	ts.setup_stage(e00, idx00)
+	var cues00: Array = tg.get_demo_cues(idx00, 0, 0)
+	_assert(not cues00.is_empty() and e00.hands[1].size() == 1 and e00.get_unit_at(3, 0) == null, "get_demo_cues does not mutate engine")
+	_assert(not tg.action_matches(e00, idx00, 0, 0, {"kind": "play", "card_id": "orc_double_blade", "hand_index": 0, "to": Vector2i(3, 2)}), "0.0 rejects (3,2)")
+	_assert(tg.action_matches(e00, idx00, 0, 0, {"kind": "play", "card_id": "orc_double_blade", "hand_index": 0, "to": Vector2i(3, 0)}), "0.0 accepts (3,0)")
+	e00.play_card(1, (e00.hands[1][0] as CardData).id, 3, 0)
+	_assert(tg.is_route_complete(idx00, 0, 1, e00), "0.0 route complete after (3,0)")
+
+	# 3. 0.1: draw magic 거부, draw unit 허용
+	var idx01: int = ts.get_stage_index_by_id("tut_0_1_deploy_draw")
+	var e01 := GameEngine.new()
+	ts.setup_stage(e01, idx01)
+	_assert(not tg.action_matches(e01, idx01, 0, 0, {"kind": "draw", "category": "magic"}), "0.1 rejects draw magic")
+	_assert(tg.action_matches(e01, idx01, 0, 0, {"kind": "draw", "category": "unit"}), "0.1 accepts draw unit")
+
+	# 4. 0.3 (tut_0_2_basic_move): (3,0) 거부, (2,1) 허용
+	var idx03: int = ts.get_stage_index_by_id("tut_0_2_basic_move")
+	var e03 := GameEngine.new()
+	ts.setup_stage(e03, idx03)
+	_assert(not tg.action_matches(e03, idx03, 0, 0, {"kind": "move", "card_id": "orc_double_blade", "from": Vector2i(3, 1), "to": Vector2i(3, 0)}), "0.3 rejects move to (3,0)")
+	_assert(tg.action_matches(e03, idx03, 0, 0, {"kind": "move", "card_id": "orc_double_blade", "from": Vector2i(3, 1), "to": Vector2i(2, 1)}), "0.3 accepts move to (2,1)")
+
+	# 5. 0.7 (tut_0_6_housing) step 1: unboard (2,2) 거부, (3,2) 허용
+	var idx07: int = ts.get_stage_index_by_id("tut_0_6_housing")
+	var e07 := GameEngine.new()
+	ts.setup_stage(e07, idx07)
+	var p07 := e07.get_unit_at(3, 2)
+	e07.move_piece(p07.id, 3, 1)
+	_assert(not tg.action_matches(e07, idx07, 1, 0, {"kind": "active", "card_id": "elf_forest_priest", "from": Vector2i(3, 1), "active_id": "unboard", "t1": Vector2i(2, 2), "t2": Vector2i(-1, -1)}), "0.7 rejects unboard to (2,2)")
+	_assert(tg.action_matches(e07, idx07, 1, 0, {"kind": "active", "card_id": "elf_forest_priest", "from": Vector2i(3, 1), "active_id": "unboard", "t1": Vector2i(3, 2), "t2": Vector2i(-1, -1)}), "0.7 accepts unboard to (3,2) from unit")
+	_assert(tg.action_matches(e07, idx07, 1, 0, {"kind": "active", "card_id": "elf_forest_temple", "from": Vector2i(3, 1), "active_id": "unboard", "t1": Vector2i(3, 2), "t2": Vector2i(-1, -1)}), "0.7 accepts unboard to (3,2) from host temple")
+
+	# 6. 0.9 (tut_0_8_dead_draw): cursor 0에서 confirm 및 end_turn 거부, end_turn_intent 허용, end_turn_intent 후 confirm 허용
+	var idx09: int = ts.get_stage_index_by_id("tut_0_8_dead_draw")
+	var e09 := GameEngine.new()
+	ts.setup_stage(e09, idx09)
+	_assert(not tg.action_matches(e09, idx09, 0, 0, {"kind": "confirm_reckoning"}), "0.9 rejects confirm at cursor 0")
+	_assert(not tg.action_matches(e09, idx09, 0, 0, {"kind": "end_turn"}), "0.9 rejects end_turn at cursor 0")
+	_assert(tg.action_matches(e09, idx09, 0, 0, {"kind": "end_turn_intent"}), "0.9 accepts end_turn_intent at cursor 0")
+	_assert(tg.action_matches(e09, idx09, 0, 1, {"kind": "confirm_reckoning"}), "0.9 accepts confirm at cursor 1")
+
+	# 7. category 1~3 오답 거부 및 card_name 매칭 검증
+	var idx11: int = ts.get_stage_index_by_id("tut_1_1_orc_units")
+	var e11 := GameEngine.new()
+	ts.setup_stage(e11, idx11)
+	_assert(not tg.action_matches(e11, idx11, 0, 0, {"kind": "move", "card_id": "orc_wolf_hunter", "from": Vector2i(3, 0), "to": Vector2i(3, 2)}), "1.1 rejects move to (3,2)")
+	_assert(tg.action_matches(e11, idx11, 0, 0, {"kind": "move", "card_id": "orc_wolf_hunter", "from": Vector2i(3, 0), "to": Vector2i(2, 0)}), "1.1 accepts move to (2,0)")
+	e11.move_piece(e11.get_unit_at(3, 0).id, 2, 0)
+	_assert(tg.action_matches(e11, idx11, 1, 0, {"kind": "active", "card_id": "orc_hook_thrower", "from": Vector2i(3, 2), "active_id": "hook_grab", "t1": Vector2i(0, 2), "t2": Vector2i(1, 2)}), "1.1 accepts 1-tile grab to (1,2)")
+	e11.execute_active(e11.get_unit_at(3, 2).id, "hook_grab", Vector2i(0, 2), Vector2i(1, 2))
+	_assert(tg.is_route_complete(idx11, 1, 1, e11), "1.1 clears with 1-tile grab to (1,2)")
+
+	var idx12: int = ts.get_stage_index_by_id("tut_1_2_orc_hero")
+	var e12 := GameEngine.new()
+	ts.setup_stage(e12, idx12)
+	_assert(tg.action_matches(e12, idx12, 0, 0, {"kind": "active", "card_id": "orc_hook_butcher", "from": Vector2i(3, 1), "active_id": "hook_grab", "t1": Vector2i(0, 1), "t2": Vector2i(1, 1)}), "1.2 accepts 1-tile grab to (1,1)")
+	e12.execute_active(e12.get_unit_at(3, 1).id, "hook_grab", Vector2i(0, 1), Vector2i(1, 1))
+	_assert(tg.is_route_complete(idx12, 0, 1, e12), "1.2 clears with 1-tile grab to (1,1)")
+
+	var idx25: int = ts.get_stage_index_by_id("tut_2_5_elf_building")
+	var e25 := GameEngine.new()
+	ts.setup_stage(e25, idx25)
+	_assert(not tg.action_matches(e25, idx25, 0, 0, {"kind": "play", "card_id": "elf_sun_temple", "hand_index": 0, "to": Vector2i(3, 2)}), "2.5 rejects play at (3,2)")
+	_assert(tg.action_matches(e25, idx25, 0, 0, {"kind": "play", "card_id": "elf_sun_temple", "hand_index": 0, "to": Vector2i(3, 0)}), "2.5 accepts play at (3,0)")
+
+	var idx24: int = ts.get_stage_index_by_id("tut_2_4_tree_growth")
+	var e24g := GameEngine.new()
+	ts.setup_stage(e24g, idx24)
+	_assert(not tg.action_matches(e24g, idx24, 0, 0, {"kind": "end_turn_intent"}), "2.4 rejects end_turn_intent")
+	_assert(tg.action_matches(e24g, idx24, 0, 0, {"kind": "end_turn"}), "2.4 accepts end_turn")
+
+	var idx23g: int = ts.get_stage_index_by_id("tut_2_3_return")
+	var e23g := GameEngine.new()
+	ts.setup_stage(e23g, idx23g)
+	_assert(tg.action_matches(e23g, idx23g, 0, 0, {"kind": "attack", "card_name": "엔트", "from": Vector2i(2, 0), "to": Vector2i(1, 0)}), "2.3 accepts card_name=엔트")
+
+
+func _test_demo_replay_state() -> void:
+	var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
+	var tg := load("res://scripts/core/TutorialGuide.gd") as GDScript
+
+	# 1. category 0~3 모든 스테이지/스텝에서 build_demo_engine 상태 및 apply_action 검증
+	for i in range(ts.get_stage_count()):
+		var st: Dictionary = ts.get_stage(i)
+		var cat := int(st.get("category", -1))
+		if cat < 0 or cat > 3:
+			continue
+		var sc: int = ts.get_step_count(i)
+		var ref_eng := GameEngine.new()
+		ts.setup_stage(ref_eng, i)
+		for s in range(sc):
+			var demo_eng: GameEngine = tg.build_demo_engine(i, s, 0)
+			_assert(demo_eng.hands[1].size() == ref_eng.hands[1].size(), "Demo engine hand size matches %s step %d" % [str(st["id"]), s])
+			_assert(demo_eng.phase == ref_eng.phase and demo_eng.turn_number == ref_eng.turn_number, "Demo engine phase/turn matches %s step %d" % [str(st["id"]), s])
+			_assert(demo_eng.get_capture_scores() == ref_eng.get_capture_scores(), "Demo engine capture scores match %s step %d" % [str(st["id"]), s])
+
+			var sol: Array = tg.get_solution(i, s)
+			for act in sol:
+				var evs: Array = tg.apply_action(demo_eng, act)
+				tg.apply_action(ref_eng, act)
+				if str(act.get("kind", "")) != "end_turn_intent":
+					_assert(not evs.is_empty(), "apply_action emits events for %s (%s)" % [str(st["id"]), str(act.get("kind", ""))])
+				if str(st["id"]) == "tut_0_8_dead_draw" and str(act.get("kind", "")) == "confirm_reckoning":
+					var has_game_over := false
+					for ev in evs:
+						if ev.type == GameEvent.Type.GAME_OVER:
+							has_game_over = true
+					_assert(has_game_over, "0.9 confirm_reckoning demo emits GAME_OVER")
+
+	# 2. 커서 슬라이스 검증 (0.9)
+	var idx09: int = ts.get_stage_index_by_id("tut_0_8_dead_draw")
+	_assert(tg.remaining_actions(idx09, 0, 0).size() == 2, "0.9 remaining_actions from 0 == 2")
+	var rem1: Array = tg.remaining_actions(idx09, 0, 1)
+	_assert(rem1.size() == 1 and str(rem1[0].get("kind", "")) == "confirm_reckoning", "0.9 remaining_actions from 1 == [confirm_reckoning]")
+
+	# 3. 원본 엔진 불변 검증
+	var idx00: int = ts.get_stage_index_by_id("tut_0_0_start")
+	var real_eng := GameEngine.new()
+	ts.setup_stage(real_eng, idx00)
+	var before_hand: int = real_eng.hands[1].size()
+	var before_scores: Dictionary = real_eng.get_capture_scores()
+	var d00: GameEngine = tg.build_demo_engine(idx00, 0, 0)
+	tg.apply_action(d00, tg.remaining_actions(idx00, 0, 0)[0])
+	_assert(real_eng.hands[1].size() == before_hand and real_eng.get_unit_at(3, 0) == null and real_eng.get_capture_scores() == before_scores, "Demo replay does not mutate real engine")
+
+
+func _test_retry_and_multistep_chaining() -> void:
+	var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
+	var tg := load("res://scripts/core/TutorialGuide.gd") as GDScript
+
+	# 1. EventQueuePlayer.clear()가 is_playing을 즉시 리셋해 다시하기 시 데드락이 없음을 검증
+	var eq := EventQueuePlayer.new()
+	eq.is_playing = true
+	eq.clear()
+	_assert(not eq.is_playing, "EventQueuePlayer.clear() resets is_playing to false")
+	eq.free()
+
+	# 2. 같은 GameEngine 인스턴스에서 다시하기(setup_stage 재호출) 후 전 26개 guided 스테이지의
+	#    1단계 → 2단계 연속 수행 및 클리어 검증 (특히 2.3 엔트 공격, 3.2 열차 이동→공격 연계)
+	var shared_eng := GameEngine.new()
+	for i in range(ts.get_stage_count()):
+		var st: Dictionary = ts.get_stage(i)
+		if not tg.is_guided_stage(i):
+			continue
+		# 1차 수행 (일부 진행 후 다시하기 시뮬레이션)
+		ts.setup_stage(shared_eng, i)
+		var first_sol: Array = tg.get_solution(i, 0)
+		if not first_sol.is_empty():
+			tg.apply_action(shared_eng, first_sol[0])
+
+		# 다시하기 (동일 엔진 재초기화)
+		ts.setup_stage(shared_eng, i)
+		var sc: int = ts.get_step_count(i)
+		for s in range(sc):
+			var demo_eng: GameEngine = tg.build_demo_engine(i, s, 0)
+			# 다단계 연계 시 1단계 결과가 2단계 시작 위치에 반영되어 있는지 확인
+			for r in GameEngine.ROWS:
+				for c in GameEngine.COLS:
+					var u_real := shared_eng.get_unit_at(r, c)
+					var u_demo := demo_eng.get_unit_at(r, c)
+					var real_id := u_real.card_id if u_real != null else ""
+					var demo_id := u_demo.card_id if u_demo != null else ""
+					if real_id != demo_id:
+						_assert(false, "Retry/chain unit mismatch at (%d,%d) in %s step %d: %s vs %s" % [r, c, str(st["id"]), s, real_id, demo_id])
+			var sol: Array = tg.get_solution(i, s)
+			for c_i in range(sol.size()):
+				var act: Dictionary = sol[c_i]
+				_assert(tg.action_matches(shared_eng, i, s, c_i, act), "Retry %s step %d cursor %d matches" % [str(st["id"]), s, c_i])
+				var evs: Array = tg.apply_action(shared_eng, act)
+				if str(act.get("kind", "")) != "end_turn_intent":
+					_assert(not evs.is_empty(), "Retry %s step %d cursor %d emits events" % [str(st["id"]), s, c_i])
+			_assert(tg.is_route_complete(i, s, sol.size(), shared_eng), "Retry %s step %d completes" % [str(st["id"]), s])
+
+	# 3. 3.2 드워프 열차: 1단계 이동 후 실제 (2,1) 위치에서 (1,1)이 공격 사거리에 들어오는지 명시 검증
+	var idx32: int = ts.get_stage_index_by_id("tut_3_2_dwarf_units")
+	var e32 := GameEngine.new()
+	ts.setup_stage(e32, idx32)
+	var tr32 := e32.get_unit_at(3, 1)
+	_assert(not e32.get_valid_attacks(tr32.id).has(Vector2i(1, 1)), "3.2 train cannot attack (1,1) from (3,1)")
+	e32.move_piece(tr32.id, 2, 1)
+	_assert(e32.get_unit_at(2, 1) == tr32, "3.2 train is at (2,1) after step 0")
+	_assert(e32.get_valid_attacks(tr32.id).has(Vector2i(1, 1)), "3.2 train can attack (1,1) from (2,1)")
+
+	# 4. 2.3 엘프 엔트: 다시하기 직후 (2,0) 엔트가 (1,0) 덫을 공격 가능한지 명시 검증
+	var idx23: int = ts.get_stage_index_by_id("tut_2_3_return")
+	ts.setup_stage(shared_eng, idx23)
+	var ent23 := shared_eng.get_unit_at(2, 0)
+	_assert(ent23 != null and ent23.name == "엔트", "2.3 retry spawns Ent at (2,0)")
+	_assert(shared_eng.get_valid_attacks(ent23.id).has(Vector2i(1, 0)), "2.3 retry Ent can attack trap at (1,0)")
 
 
 func _test_strategy_tutorials() -> void:
@@ -298,6 +549,8 @@ func _test_strategy_tutorials() -> void:
 
 func _test_ui_scripts_load() -> void:
 	var paths := [
+		"res://scripts/core/TutorialGuide.gd",
+		"res://scripts/core/TutorialDemoPlayer.gd",
 		"res://scripts/ui/StatsModal.gd",
 		"res://scripts/ui/TutorialSelectModal.gd",
 		"res://scripts/ui/BattleOverlayController.gd",

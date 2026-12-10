@@ -12,6 +12,7 @@ signal lobby_requested
 signal hotseat_confirmed
 signal tutorial_next_requested
 signal tutorial_retry_requested
+signal tutorial_replay_requested
 signal forced_reckoning_confirmed
 signal forced_reckoning_cancelled
 
@@ -51,10 +52,16 @@ var _hotseat_sub: Label
 # 튜토리얼 목표 HUD & 클리어 모달
 var _tut_hud: PanelContainer
 var _tut_title_lbl: Label
+var _tut_actions_row: HBoxContainer
 var _tut_goal_lbl: Label
 var _tut_guide_lbl: Label
 var _tut_hint_lbl: Label
 var _tut_hint_btn: Button
+var _tut_replay_btn: Button
+var _tut_demo_lbl: Label
+var _tut_error_lbl: Label
+var _tut_wrong_marker: Label
+var _reckoning_confirm_btn: Button
 var _tut_clear_modal: ColorRect
 var _tut_clear_title: Label
 var _tut_clear_desc: Label
@@ -248,19 +255,181 @@ func show_tutorial_hud(stage: Dictionary, step_idx: int = 0, total_steps: int = 
 	var goal_txt := str(step_data.get("goal", stage.get("goal", "")))
 	var guide_txt := str(step_data.get("guide", ""))
 	var hint_txt := str(step_data.get("hint", stage.get("hint", "")))
+	var actions: Array = step_data.get("actions", [])
+
+	if _tut_actions_row != null:
+		for ch in _tut_actions_row.get_children():
+			ch.queue_free()
+		_tut_actions_row.visible = not actions.is_empty()
+		for i in range(actions.size()):
+			var act: Dictionary = actions[i] if actions[i] is Dictionary else {"text": str(actions[i])}
+			_tut_actions_row.add_child(_make_action_chip(i + 1, act))
+			if i < actions.size() - 1:
+				var arrow := Label.new()
+				arrow.text = "→"
+				arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				arrow.add_theme_font_size_override("font_size", 22)
+				arrow.add_theme_color_override("font_color", Color(0.76, 0.90, 0.80))
+				_tut_actions_row.add_child(arrow)
+
 	_tut_goal_lbl.text = "목표: %s" % goal_txt
+	_tut_goal_lbl.visible = actions.is_empty()
 	if _tut_guide_lbl != null:
 		_tut_guide_lbl.text = guide_txt
-		_tut_guide_lbl.visible = guide_txt != ""
-	_tut_hint_lbl.text = "힌트: %s" % hint_txt
+		_tut_guide_lbl.visible = actions.is_empty() and guide_txt != ""
+
+	if not actions.is_empty() and guide_txt != "":
+		_tut_hint_lbl.text = "%s\n힌트: %s" % [guide_txt, hint_txt] if hint_txt != "" else guide_txt
+	else:
+		_tut_hint_lbl.text = "힌트: %s" % hint_txt
 	_tut_hint_lbl.visible = false
 	_tut_hint_btn.text = "힌트 보기"
+	if _tut_demo_lbl != null:
+		_tut_demo_lbl.visible = false
+	if _tut_error_lbl != null:
+		_tut_error_lbl.visible = false
+	if _tut_wrong_marker != null:
+		_tut_wrong_marker.visible = false
+	if _tut_replay_btn != null:
+		var cat := int(stage.get("category", -1))
+		_tut_replay_btn.visible = (cat >= 0 and cat <= 3)
 	_tut_hud.visible = true
+
+
+func _make_action_chip(step_num: int, act: Dictionary) -> PanelContainer:
+	var color_key := str(act.get("color", "green"))
+	var is_warm := (color_key == "orange" or color_key == "red")
+	var border_col := Color(1.0, 0.56, 0.24, 0.98) if is_warm else Color(0.32, 0.92, 0.52, 0.98)
+	var bg_col := Color(0.28, 0.14, 0.08, 0.95) if is_warm else Color(0.08, 0.24, 0.14, 0.95)
+	var badge_col := Color(0.96, 0.44, 0.18) if is_warm else Color(0.22, 0.80, 0.42)
+
+	var chip := PanelContainer.new()
+	chip.custom_minimum_size = Vector2(0, 44)
+	var chip_sb := StyleBoxFlat.new()
+	chip_sb.bg_color = bg_col
+	chip_sb.border_color = border_col
+	chip_sb.set_border_width_all(2)
+	chip_sb.set_corner_radius_all(8)
+	chip_sb.content_margin_left = 10
+	chip_sb.content_margin_right = 12
+	chip_sb.content_margin_top = 4
+	chip_sb.content_margin_bottom = 4
+	chip.add_theme_stylebox_override("panel", chip_sb)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	chip.add_child(row)
+
+	var num_box := PanelContainer.new()
+	num_box.custom_minimum_size = Vector2(26, 26)
+	var num_sb := StyleBoxFlat.new()
+	num_sb.bg_color = badge_col
+	num_sb.set_corner_radius_all(13)
+	num_box.add_theme_stylebox_override("panel", num_sb)
+	row.add_child(num_box)
+
+	var num_lbl := Label.new()
+	num_lbl.text = str(step_num)
+	num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	num_lbl.add_theme_font_size_override("font_size", 15)
+	num_lbl.add_theme_color_override("font_color", Color(0.05, 0.06, 0.05))
+	num_box.add_child(num_lbl)
+
+	var act_lbl := Label.new()
+	act_lbl.text = str(act.get("text", ""))
+	act_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	act_lbl.add_theme_font_size_override("font_size", 22)
+	act_lbl.add_theme_color_override("font_color", Color(0.98, 0.98, 0.94))
+	act_lbl.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.04, 0.95))
+	act_lbl.add_theme_constant_override("outline_size", 2)
+	row.add_child(act_lbl)
+
+	return chip
 
 
 func hide_tutorial_hud() -> void:
 	if _tut_hud != null:
 		_tut_hud.visible = false
+	hide_tutorial_demo_banner()
+	hide_tutorial_wrong_marker()
+
+
+func show_tutorial_demo_banner(text: String) -> void:
+	if _tut_demo_lbl == null:
+		return
+	_tut_demo_lbl.text = text
+	_tut_demo_lbl.visible = text != ""
+
+
+func hide_tutorial_demo_banner() -> void:
+	if _tut_demo_lbl != null:
+		_tut_demo_lbl.visible = false
+
+
+func pulse_tutorial_action(index: int) -> void:
+	if _tut_actions_row == null:
+		return
+	var chip_idx := 0
+	for ch in _tut_actions_row.get_children():
+		if ch is PanelContainer:
+			if chip_idx == index:
+				var ctrl := ch as Control
+				ctrl.pivot_offset = ctrl.size * 0.5
+				var tw := _host.create_tween()
+				tw.tween_property(ctrl, "scale", Vector2(1.15, 1.15), 0.16)
+				tw.tween_property(ctrl, "scale", Vector2.ONE, 0.18)
+				return
+			chip_idx += 1
+
+
+func pulse_tutorial_button(which: String) -> void:
+	var btn: Control = null
+	if which == "end_turn" and "_end_turn_btn" in _host:
+		btn = _host.get("_end_turn_btn") as Control
+	elif which == "confirm":
+		btn = _reckoning_confirm_btn
+	if btn == null or not is_instance_valid(btn):
+		return
+	btn.pivot_offset = btn.size * 0.5
+	var orig_mod := btn.modulate
+	var tw := _host.create_tween()
+	tw.tween_property(btn, "scale", Vector2(1.14, 1.14), 0.16)
+	tw.parallel().tween_property(btn, "modulate", Color(1.3, 1.25, 0.8), 0.16)
+	tw.tween_property(btn, "scale", Vector2.ONE, 0.18)
+	tw.parallel().tween_property(btn, "modulate", orig_mod, 0.18)
+
+
+func show_tutorial_wrong_marker(global_pos: Vector2, message: String) -> void:
+	if _tut_error_lbl != null:
+		_tut_error_lbl.text = "✗  %s" % message
+		_tut_error_lbl.visible = message != ""
+	if _tut_wrong_marker != null:
+		_tut_wrong_marker.visible = true
+		_tut_wrong_marker.global_position = global_pos - _tut_wrong_marker.size * 0.5
+		_tut_wrong_marker.pivot_offset = _tut_wrong_marker.size * 0.5
+		_tut_wrong_marker.scale = Vector2(1.35, 1.35)
+		var tw := _host.create_tween()
+		tw.tween_property(_tut_wrong_marker, "scale", Vector2.ONE, 0.20)
+
+
+func hide_tutorial_wrong_marker() -> void:
+	if _tut_error_lbl != null:
+		_tut_error_lbl.visible = false
+	if _tut_wrong_marker != null:
+		_tut_wrong_marker.visible = false
+
+
+func set_tutorial_replay_visible(visible_flag: bool) -> void:
+	if _tut_replay_btn != null:
+		_tut_replay_btn.visible = visible_flag
+
+
+func get_tutorial_hud_center_global() -> Vector2:
+	if _tut_hud != null:
+		return _tut_hud.global_position + _tut_hud.size * 0.5
+	return Vector2(640, 120)
 
 
 func show_tutorial_clear(stage: Dictionary, has_next: bool) -> void:
@@ -589,14 +758,14 @@ func _build_forced_reckoning_overlays() -> void:
 	btn_row.add_theme_constant_override("separation", 14)
 	vbox.add_child(btn_row)
 
-	var confirm_btn := Button.new()
-	confirm_btn.text = "확인 (강제 계가 신청)"
-	confirm_btn.custom_minimum_size = Vector2(180, 38)
-	confirm_btn.pressed.connect(func() -> void:
+	_reckoning_confirm_btn = Button.new()
+	_reckoning_confirm_btn.text = "확인 (강제 계가 신청)"
+	_reckoning_confirm_btn.custom_minimum_size = Vector2(180, 38)
+	_reckoning_confirm_btn.pressed.connect(func() -> void:
 		_reckoning_confirm_modal.visible = false
 		forced_reckoning_confirmed.emit()
 	)
-	btn_row.add_child(confirm_btn)
+	btn_row.add_child(_reckoning_confirm_btn)
 
 	var cancel_btn := Button.new()
 	cancel_btn.text = "취소"
@@ -729,28 +898,47 @@ func _build_tutorial_overlays() -> void:
 	h.add_child(text_v)
 
 	_tut_title_lbl = Label.new()
-	_tut_title_lbl.add_theme_font_size_override("font_size", 14)
+	_tut_title_lbl.add_theme_font_size_override("font_size", 18)
 	_tut_title_lbl.add_theme_color_override("font_color", Color(0.62, 0.98, 0.76))
 	text_v.add_child(_tut_title_lbl)
 
+	_tut_actions_row = HBoxContainer.new()
+	_tut_actions_row.add_theme_constant_override("separation", 8)
+	_tut_actions_row.visible = false
+	text_v.add_child(_tut_actions_row)
+
 	_tut_goal_lbl = Label.new()
 	_tut_goal_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tut_goal_lbl.add_theme_font_size_override("font_size", 13)
+	_tut_goal_lbl.add_theme_font_size_override("font_size", 18)
 	_tut_goal_lbl.add_theme_color_override("font_color", Color(0.96, 0.96, 0.90))
 	text_v.add_child(_tut_goal_lbl)
 
 	_tut_guide_lbl = Label.new()
 	_tut_guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tut_guide_lbl.add_theme_font_size_override("font_size", 12)
+	_tut_guide_lbl.add_theme_font_size_override("font_size", 15)
 	_tut_guide_lbl.add_theme_color_override("font_color", Color(0.78, 0.90, 0.84))
 	text_v.add_child(_tut_guide_lbl)
 
 	_tut_hint_lbl = Label.new()
 	_tut_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tut_hint_lbl.visible = false
-	_tut_hint_lbl.add_theme_font_size_override("font_size", 12)
+	_tut_hint_lbl.add_theme_font_size_override("font_size", 16)
 	_tut_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.48))
 	text_v.add_child(_tut_hint_lbl)
+
+	_tut_demo_lbl = Label.new()
+	_tut_demo_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tut_demo_lbl.visible = false
+	_tut_demo_lbl.add_theme_font_size_override("font_size", 16)
+	_tut_demo_lbl.add_theme_color_override("font_color", Color(0.55, 0.92, 1.0))
+	text_v.add_child(_tut_demo_lbl)
+
+	_tut_error_lbl = Label.new()
+	_tut_error_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tut_error_lbl.visible = false
+	_tut_error_lbl.add_theme_font_size_override("font_size", 16)
+	_tut_error_lbl.add_theme_color_override("font_color", Color(1.0, 0.42, 0.36))
+	text_v.add_child(_tut_error_lbl)
 
 	var btn_v := VBoxContainer.new()
 	btn_v.add_theme_constant_override("separation", 4)
@@ -771,6 +959,13 @@ func _build_tutorial_overlays() -> void:
 	retry_btn.pressed.connect(func() -> void: tutorial_retry_requested.emit())
 	btn_v.add_child(retry_btn)
 
+	_tut_replay_btn = Button.new()
+	_tut_replay_btn.text = "예시 보기"
+	_tut_replay_btn.custom_minimum_size = Vector2(88, 28)
+	_tut_replay_btn.visible = false
+	_tut_replay_btn.pressed.connect(func() -> void: tutorial_replay_requested.emit())
+	btn_v.add_child(_tut_replay_btn)
+
 	var exit_btn := Button.new()
 	exit_btn.text = "나가기"
 	exit_btn.custom_minimum_size = Vector2(88, 28)
@@ -784,6 +979,21 @@ func _build_tutorial_overlays() -> void:
 	_tut_clear_modal.z_index = 535
 	_tut_clear_modal.visible = false
 	_host.add_child(_tut_clear_modal)
+
+	_tut_wrong_marker = Label.new()
+	_tut_wrong_marker.text = "✗"
+	_tut_wrong_marker.custom_minimum_size = Vector2(64, 64)
+	_tut_wrong_marker.size = Vector2(64, 64)
+	_tut_wrong_marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tut_wrong_marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_tut_wrong_marker.add_theme_font_size_override("font_size", 54)
+	_tut_wrong_marker.add_theme_color_override("font_color", Color(1.0, 0.24, 0.22))
+	_tut_wrong_marker.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.02, 0.96))
+	_tut_wrong_marker.add_theme_constant_override("outline_size", 5)
+	_tut_wrong_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tut_wrong_marker.z_index = 570
+	_tut_wrong_marker.visible = false
+	_host.add_child(_tut_wrong_marker)
 
 	var c_center := CenterContainer.new()
 	c_center.set_anchors_preset(Control.PRESET_FULL_RECT)
