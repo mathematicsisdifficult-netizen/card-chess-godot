@@ -52,6 +52,7 @@ var _hotseat_sub: Label
 var _tut_hud: PanelContainer
 var _tut_title_lbl: Label
 var _tut_goal_lbl: Label
+var _tut_guide_lbl: Label
 var _tut_hint_lbl: Label
 var _tut_hint_btn: Button
 var _tut_clear_modal: ColorRect
@@ -241,10 +242,17 @@ func show_hotseat_curtain(player_num: int, race_label: String, turn_num: int) ->
 	_hotseat_overlay.visible = true
 
 
-func show_tutorial_hud(stage: Dictionary) -> void:
-	_tut_title_lbl.text = "%s  (%s)" % [str(stage.get("title", "")), str(stage.get("subtitle", ""))]
-	_tut_goal_lbl.text = "목표: %s" % str(stage.get("goal", ""))
-	_tut_hint_lbl.text = "힌트: %s" % str(stage.get("hint", ""))
+func show_tutorial_hud(stage: Dictionary, step_idx: int = 0, total_steps: int = 1, step_data: Dictionary = {}) -> void:
+	var step_tag := "  [단계 %d / %d]" % [step_idx + 1, maxi(1, total_steps)] if total_steps > 1 else ""
+	_tut_title_lbl.text = "%s  (%s)%s" % [str(stage.get("title", "")), str(stage.get("subtitle", "")), step_tag]
+	var goal_txt := str(step_data.get("goal", stage.get("goal", "")))
+	var guide_txt := str(step_data.get("guide", ""))
+	var hint_txt := str(step_data.get("hint", stage.get("hint", "")))
+	_tut_goal_lbl.text = "목표: %s" % goal_txt
+	if _tut_guide_lbl != null:
+		_tut_guide_lbl.text = guide_txt
+		_tut_guide_lbl.visible = guide_txt != ""
+	_tut_hint_lbl.text = "힌트: %s" % hint_txt
 	_tut_hint_lbl.visible = false
 	_tut_hint_btn.text = "힌트 보기"
 	_tut_hud.visible = true
@@ -256,8 +264,9 @@ func hide_tutorial_hud() -> void:
 
 
 func show_tutorial_clear(stage: Dictionary, has_next: bool) -> void:
-	_tut_clear_title.text = "스테이지 클리어!"
-	_tut_clear_desc.text = "%s\n목표를 완벽하게 달성했습니다!" % str(stage.get("title", ""))
+	_tut_clear_title.text = "튜토리얼 완료!"
+	var summary := str(stage.get("summary", "목표를 완벽하게 달성했습니다!"))
+	_tut_clear_desc.text = "%s\n\n%s" % [str(stage.get("title", "")), summary]
 	_tut_next_btn.visible = has_next
 	_tut_clear_modal.visible = true
 
@@ -730,6 +739,12 @@ func _build_tutorial_overlays() -> void:
 	_tut_goal_lbl.add_theme_color_override("font_color", Color(0.96, 0.96, 0.90))
 	text_v.add_child(_tut_goal_lbl)
 
+	_tut_guide_lbl = Label.new()
+	_tut_guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tut_guide_lbl.add_theme_font_size_override("font_size", 12)
+	_tut_guide_lbl.add_theme_color_override("font_color", Color(0.78, 0.90, 0.84))
+	text_v.add_child(_tut_guide_lbl)
+
 	_tut_hint_lbl = Label.new()
 	_tut_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tut_hint_lbl.visible = false
@@ -751,10 +766,16 @@ func _build_tutorial_overlays() -> void:
 	btn_v.add_child(_tut_hint_btn)
 
 	var retry_btn := Button.new()
-	retry_btn.text = "초기화"
-	retry_btn.custom_minimum_size = Vector2(88, 30)
+	retry_btn.text = "다시 시작"
+	retry_btn.custom_minimum_size = Vector2(88, 28)
 	retry_btn.pressed.connect(func() -> void: tutorial_retry_requested.emit())
 	btn_v.add_child(retry_btn)
+
+	var exit_btn := Button.new()
+	exit_btn.text = "나가기"
+	exit_btn.custom_minimum_size = Vector2(88, 28)
+	exit_btn.pressed.connect(func() -> void: lobby_requested.emit())
+	btn_v.add_child(exit_btn)
 
 	# 튜토리얼 클리어 모달
 	_tut_clear_modal = ColorRect.new()

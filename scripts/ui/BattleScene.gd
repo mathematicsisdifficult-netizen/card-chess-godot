@@ -55,6 +55,7 @@ var _input_ctrl: Node
 # 대전 모드 / 로컬 2P / 튜토리얼 상태
 var _match_mode: String = "ai" # "ai" | "local_2p" | "tutorial"
 var _tutorial_stage_idx: int = 0
+var _tutorial_step_idx: int = 0
 var _tutorial_cleared: bool = false
 var _hand_viewer_player: int = 1
 var _waiting_hotseat_confirm: bool = false
@@ -124,6 +125,7 @@ func _start_match() -> void:
 	_cancel_pending_target()
 	event_player.clear()
 	_clear_visuals()
+	_tutorial_step_idx = 0
 	_tutorial_cleared = false
 	_waiting_hotseat_confirm = false
 	_pending_hotseat_switch = false
@@ -144,7 +146,9 @@ func _start_match() -> void:
 		_p1_race_pick = str(st["p1_race"])
 		_p2_race_pick = str(st["p2_race"])
 		if _overlays != null:
-			_overlays.show_tutorial_hud(st)
+			var step_cnt: int = ts.get_step_count(_tutorial_stage_idx)
+			var step_data: Dictionary = ts.get_step(_tutorial_stage_idx, _tutorial_step_idx)
+			_overlays.show_tutorial_hud(st, _tutorial_step_idx, step_cnt, step_data)
 		events = ts.setup_stage(engine, _tutorial_stage_idx)
 	else:
 		if _overlays != null:
@@ -886,16 +890,25 @@ func _on_playback_finished() -> void:
 	_sync_all_board_visuals()
 	if _match_mode == "tutorial" and not _tutorial_cleared:
 		var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
-		if ts.check_objective(engine, _tutorial_stage_idx):
-			_tutorial_cleared = true
-			var st: Dictionary = ts.get_stage(_tutorial_stage_idx)
-			var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
-			ps.mark_tutorial_completed(str(st["id"]))
-			sound_mgr.play_sfx("victory", 0.0)
-			if _overlays != null:
-				_overlays.show_tutorial_clear(st, _tutorial_stage_idx + 1 < ts.get_stage_count())
-			_refresh_controls_state()
-			return
+		var step_cnt: int = ts.get_step_count(_tutorial_stage_idx)
+		while _tutorial_step_idx < step_cnt and ts.check_step_completed(engine, _tutorial_stage_idx, _tutorial_step_idx):
+			if _tutorial_step_idx + 1 < step_cnt:
+				_tutorial_step_idx += 1
+				var st_step: Dictionary = ts.get_stage(_tutorial_stage_idx)
+				var step_data: Dictionary = ts.get_step(_tutorial_stage_idx, _tutorial_step_idx)
+				if _overlays != null:
+					_overlays.show_tutorial_hud(st_step, _tutorial_step_idx, step_cnt, step_data)
+			else:
+				_tutorial_cleared = true
+				var st: Dictionary = ts.get_stage(_tutorial_stage_idx)
+				var ps := load("res://scripts/core/ProfileStore.gd") as GDScript
+				ps.mark_tutorial_completed(str(st["id"]))
+				sound_mgr.play_sfx("victory", 0.0)
+				if _overlays != null:
+					_overlays.show_tutorial_clear(st, _tutorial_stage_idx + 1 < ts.get_stage_count())
+				_refresh_controls_state()
+				return
+		_refresh_tutorial_focus()
 	if _pending_hotseat_switch and _match_mode == "local_2p" and not engine.is_game_over:
 		_pending_hotseat_switch = false
 		_waiting_hotseat_confirm = true
@@ -1725,6 +1738,18 @@ func _go_to_lobby() -> void:
 	sess.ai_difficulty = _ai_difficulty
 	sess.ai_first_player = _ai_first_player
 	get_tree().change_scene_to_file(sess.SCENE_MAIN_MENU)
+
+
+func _refresh_tutorial_focus() -> void:
+	if _match_mode != "tutorial" or _tutorial_cleared:
+		return
+	var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
+	var step_data: Dictionary = ts.get_step(_tutorial_stage_idx, _tutorial_step_idx)
+	var cells: Array = step_data.get("focus_cells", [])
+	for r in GameEngine.ROWS:
+		for c in GameEngine.COLS:
+			if _tiles.size() > r and _tiles[r].size() > c:
+				_tiles[r][c].set_highlight(BoardTile.Highlight.PLAY_OR_MOVE if cells.has(Vector2i(r, c)) else BoardTile.Highlight.NONE)
 
 
 func _refresh_race_modal_buttons() -> void:
