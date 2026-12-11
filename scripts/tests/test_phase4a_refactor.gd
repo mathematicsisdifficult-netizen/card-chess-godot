@@ -39,14 +39,19 @@ func _run_tests() -> void:
 	_check(not out.is_empty(), "preview_attack_outcome 결과 반환")
 	_check(int(out.get("total_dmg", 0)) == 4, "기본 전투 피해 4 계산")
 	_check(int(out.get("def_after", -1)) == 0, "방어력 2 -> 0 소모")
-	_check(int(out.get("hp_after", -1)) == 1, "남은 피해 2로 HP 3 -> 1")
+	_check(int(out.get("hp_after", -1)) == 3, "방어력이 남아 있으면 초과 피해는 버려져 HP 유지")
 	_check(not bool(out.get("lethal", true)), "비치명 판정")
 
-	# 철거(+2) 보너스 적용 시 치명 판정
+	# 철거(+2) 보너스 적용 시에도 방어력이 남아 있으면 비치명
 	atk_card.meta["demolition"] = 2
 	var out2 := eng.preview_attack_outcome(atk_card, 1, 1)
 	_check(int(out2.get("total_dmg", 0)) == 6, "건물 철거 보너스 포함 피해 6")
-	_check(bool(out2.get("lethal", false)), "치명 판정 true")
+	_check(not bool(out2.get("lethal", false)), "방어력 2가 남아 있어 치명 아님")
+
+	# 방어력을 부순 뒤에는 철거 보너스가 치명 판정
+	def_card.defense = 0
+	var out3 := eng.preview_attack_outcome(atk_card, 1, 1)
+	_check(bool(out3.get("lethal", false)), "방어력 0 상태에서는 철거 보너스 포함 6피해로 치명")
 
 	# 2. GraveyardModal 인스턴스화 및 필터링/재건설 표시 검증
 	var gm_script := load("res://scripts/ui/GraveyardModal.gd") as GDScript

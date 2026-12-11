@@ -72,7 +72,7 @@ func _test_combat_and_effect_damage_and_no_counter() -> void:
 	eng.set_card_at(1, 1, def_card)
 
 	eng.attack_piece(101, 1, 1)
-	_assert(def_card.defense == 0 and def_card.hp == 3, "Combat damage consumes DEF permanently first, then HP")
+	_assert(def_card.defense == 0 and def_card.hp == 4, "Combat damage breaks DEF first and discards excess (no HP loss while DEF remains)")
 	_assert(atk_card.hp == 4 and atk_card.defense == 1, "No counterattack on normal combat")
 
 	var mage := CardData._make_template("마법사", CardData.Category.UNIT, "slaughter_orc", 2, 3, 0, "mage", "", "")
@@ -441,6 +441,7 @@ func _test_rail_dwarf_mechanics() -> void:
 
 	# 1) 열차 세로 노선 / 속력(1~n) / 노선 전환 / 철거+3 건물 파괴 -> 잔해 소환
 	var demo_train: CardData = db.create_card_instance("dwarf_demolition_train", 801, 1)
+	_assert(demo_train.defense == 1, "Demolition Train base stats include DEF 1")
 	eng.set_card_at(3, 1, demo_train)
 	eng._grant_basic_actions(demo_train)
 	var v_moves := eng.get_valid_moves(801)
@@ -452,9 +453,9 @@ func _test_rail_dwarf_mechanics() -> void:
 	_assert(eng.get_effective_speed(demo_train, 3, 1) == 2, "Fuel base grants +1 temp speed to vertical non-express train field-wide")
 	_assert(demo_train.atk == 2, "Fuel base grants +1 ATK to vertical train field-wide (1 -> 2)")
 
-	# 급행 열차는 1/3/3 능력치 및 급유기지 속력/가속 미적용 확인 (세로 ATK+1은 적용)
+	# 급행 열차는 1/3/0 능력치 및 급유기지 속력/가속 미적용 확인 (세로 ATK+1은 적용)
 	var express: CardData = db.create_card_instance("dwarf_express_train", 803, 1)
-	_assert(express.atk == 1 and express.hp == 3 and express.defense == 3, "Express Train base stats are 1/3/3")
+	_assert(express.atk == 1 and express.hp == 3 and express.defense == 0, "Express Train base stats are 1/3/0 (no DEF)")
 	eng.set_card_at(2, 1, express)
 	eng._grant_basic_actions(express)
 	eng._sync_hero_auras()
@@ -475,7 +476,7 @@ func _test_rail_dwarf_mechanics() -> void:
 	_assert(demo_train.move_chances == moves_before_switch, "Switch track does NOT consume move chances")
 	_assert(eng.get_effective_speed(demo_train, 3, 1) == 1, "Fuel base speed bonus disappears on horizontal track")
 	_assert(demo_train.atk == 1, "Fuel base ATK+1 disappears on horizontal track")
-	_assert(demo_train.defense == 4, "Maintenance base grants +1 DEF immediately on horizontal track (3 -> 4)")
+	_assert(demo_train.defense == 2, "Maintenance base grants +1 DEF immediately on horizontal track (1 -> 2)")
 
 	# 철거열차 패시브: 적 건물 파괴 시 추가 이동기회 +1 (장갑열차는 미적용)
 	var dmove: CardData = db.create_card_instance("dwarf_demolition_train", 860, 1)
@@ -508,7 +509,7 @@ func _test_rail_dwarf_mechanics() -> void:
 
 	# 장갑열차: 1/5/3 + 자기 턴 시작마다 HP 1 회복(최대치 초과 불가)
 	var armor: CardData = db.create_card_instance("dwarf_armored_train", 864, 1)
-	_assert(armor.atk == 1 and armor.hp == 5 and armor.max_hp == 5 and armor.defense == 3, "Armored train base stats are 1/5/3")
+	_assert(armor.atk == 1 and armor.hp == 5 and armor.max_hp == 5 and armor.defense == 1, "Armored train base stats are 1/5/1")
 	eng.set_card_at(2, 3, armor)
 	armor.hp = 3
 	eng.turn_number = 2 # next end_turn -> P1 turn 3
@@ -543,18 +544,18 @@ func _test_rail_dwarf_mechanics() -> void:
 
 	# 2) 정비기지 액티브 (필드 전체 잔해 제물 -> 필드 전체 열차 DEF+3)
 	eng.execute_active(806, "maintenance_buff", Vector2i(2, 2), Vector2i(2, 1))
-	_assert(eng.get_building_at(2, 2) == null and demo_train.defense == 7, "Maintenance base tributes global debris to grant +3 DEF field-wide (4 -> 7)")
+	_assert(eng.get_building_at(2, 2) == null and demo_train.defense == 5, "Maintenance base tributes global debris to grant +3 DEF field-wide (2 -> 5)")
 
 	# 3) 정면충돌 마법 (행동력 소모한 열차 + 같은 노선 적, 장애물 불가 -> HP+DEF 피해 후 적 고유ATK 반동)
 	demo_train.track_axis = "vertical"
-	eng._sync_hero_auras() # 가로 DEF+1 해제 -> defense 6
+	eng._sync_hero_auras() # 가로 DEF+1 해제 -> defense 4
 	var enemy_u: CardData = db.create_card_instance("orc_double_blade", 807, 2) # 3/3/0
 	eng.set_card_at(1, 1, enemy_u)
 	var hoc: CardData = db.create_card_instance("dwarf_head_on_collision", 808, 1)
 	eng.hands[1].append(hoc)
 	eng.play_card(1, 808, 2, 1, 1, 1)
 	_assert(eng.get_unit_at(1, 1) == null, "Head-on collision deals HP+DEF damage and destroys enemy")
-	_assert(demo_train.defense == 3, "Head-on collision deals enemy innate ATK (3) recoil to ally train")
+	_assert(demo_train.defense == 1, "Head-on collision recoil (enemy innate ATK 3) only consumes ally train DEF, no HP loss")
 
 	# 4) 폭주 열차 프로모션 & 패시브(매 턴 아군 열차 속력+1) & 논스톱(경로 장애물->잔해 & 속력 감소)
 	var promo_t: CardData = db.create_card_instance("dwarf_armored_train", 809, 1)
@@ -717,17 +718,22 @@ func _test_treelord_elf_rework() -> void:
 	var ws_enemy_after: CardData = ws_eng.get_unit_at(1, 1)
 	_assert(ws_enemy_after != null and int(ws_enemy_after.immobile_until_turn) == 0, "Root expires after 2 turns (end of Turn 2)")
 
-	# 4) 바람 사원: 패시브 아군 이동기회+1(비중첩, 소환잠금 우선) + 액티브 지정 아군 기동+1 부여(이번 턴 종료 시 소멸)
+	# 4) 바람 사원: 패시브 아군 이동기회+1/사원 (중첩, 소환잠금 우선) + 액티브 지정 아군 기동+1 부여(이번 턴 종료 시 소멸)
 	var wt_eng := GameEngine.new()
 	wt_eng.start_new_game("treelord_elf", "slaughter_orc")
 	wt_eng.phase = GameEngine.Phase.PLAY
 	var wt: CardData = db.create_card_instance("elf_wind_temple", 915, 1)
 	var wt2: CardData = db.create_card_instance("elf_wind_temple", 9150, 1)
 	wt_eng.set_card_at(3, 0, wt)
-	wt_eng.set_card_at(3, 3, wt2) # 바람 사원 2장 배치해도 이동기회+1 비중첩
+	wt_eng.set_card_at(3, 3, wt2)
 	var mover: CardData = db.create_card_instance("elf_sun_priest", 916, 1)
 	wt_eng._grant_basic_actions(mover)
-	_assert(mover.move_chances == 2, "Wind Temple passive grants +1 move chance to allies (non-stacking)")
+	_assert(mover.move_chances == 3, "Two Wind Temples stack: +2 move chances on top of basic 1")
+	wt_eng.set_card_at(3, 3, null)
+	wt_eng._grant_basic_actions(mover)
+	_assert(mover.move_chances == 2, "One Wind Temple grants +1 move chance")
+	wt_eng.set_card_at(3, 3, wt2)
+	wt_eng._grant_basic_actions(mover)
 	var locked_sp: CardData = CardData.create_wind_spirit(9161, 1)
 	locked_sp.summoned_turn = wt_eng.turn_number
 	locked_sp.meta["summon_move_lock_turn"] = wt_eng.turn_number
@@ -742,7 +748,7 @@ func _test_treelord_elf_rework() -> void:
 	_assert(has_mom_grant, "Wind Temple exposes temple_momentum_grant active")
 	var atk_chances_before := mover.attack_chances
 	wt_eng.execute_active(915, "temple_momentum_grant", Vector2i(2, 1))
-	_assert(mover.attack_chances == atk_chances_before and mover.move_chances == 2, "Wind Temple active grants momentum buff (not move/attack chances)")
+	_assert(mover.attack_chances == atk_chances_before and mover.move_chances == 3, "Wind Temple active grants momentum buff (not move/attack chances)")
 	wt_eng.move_piece(916, 3, 1) # 직교(4방) 1회 이동
 	_assert(mover.temp_atk == 1, "Wind Temple active grants momentum +1 on move this turn")
 	wt_eng.move_piece(916, 2, 1) # 같은 턴 2회 이동해도 부여 기동+1은 최대 1 유지

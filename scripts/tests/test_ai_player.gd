@@ -100,24 +100,26 @@ func _test_ai_difficulties_and_full_match() -> void:
 
 
 func _test_ai_uses_race_actives_generically() -> void:
-	# 갈고리 도살자가 처형 가능한 적을 앞에 두고 있을 때 AI가 자동으로 갈고리 처형 선택하는지 검증
+	# 고기 제물이 있는 푸줏간이 있을 때 AI가 범용 액티브(해체)를 선택해 아군을 강화하는지 검증
 	var eng := GameEngine.new()
 	eng.start_new_game("slaughter_orc", "treelord_elf")
 	eng.phase = GameEngine.Phase.PLAY
 	eng.current_player = 1
 	eng.hands[1].clear()
 
-	var hero := CardData.create_hero("slaughter_orc", 700, 1)
-	eng.set_card_at(3, 1, hero)
-
-	var victim := CardData._make_template("적마법사", CardData.Category.UNIT, "treelord_elf", 1, 3, 0, "mage", "", "")
-	victim.id = 701
-	victim.owner = 2
-	eng.set_card_at(1, 1, victim)
+	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
+	var fighter: CardData = db.create_card_instance("orc_double_blade", 700, 1)
+	eng.set_card_at(3, 1, fighter)
+	var butcher: CardData = db.create_card_instance("orc_wolf_butcher", 701, 1)
+	eng.set_card_at(3, 0, butcher)
+	var meat := CardData.create_meat(702, 1, fighter)
+	eng.set_card_at(2, 1, meat)
 
 	var ai := load("res://scripts/core/AIPlayer.gd") as GDScript
 	ai.run_turn(eng, 1, "hard")
-	_assert(eng.get_unit_at(1, 1) == null, "Hard AI generically uses Hook Butcher's hook_execute active to kill enemy")
+	var buffed: CardData = eng.get_unit_at(3, 1)
+	_assert(buffed != null and buffed.atk > 3, "Hard AI generically uses race dismantle active to buff ally")
+	_assert(eng.get_building_at(2, 1) == null, "Race dismantle active consumes the meat tribute")
 
 
 func _test_first_player_selection_and_turn_order() -> void:

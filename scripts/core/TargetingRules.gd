@@ -470,7 +470,8 @@ static func preview_attack_outcome(engine: GameEngine, attacker: CardData, targe
 	if defender.category == CardData.Category.BUILDING:
 		total_dmg += int(attacker.meta.get("demolition", 0))
 	var def_after := defender.defense if is_effect_dmg else maxi(0, defender.defense - total_dmg)
-	var hp_dmg := total_dmg if is_effect_dmg else maxi(0, total_dmg - defender.defense)
+	# 전투 피해는 방어력을 먼저 부순다. 초과 피해는 버려지므로 방어력이 남아 있으면 HP 피해 0.
+	var hp_dmg := total_dmg if is_effect_dmg else (0 if defender.defense > 0 else total_dmg)
 	var hp_after := maxi(0, defender.hp - hp_dmg)
 	return {
 		"defender": defender,

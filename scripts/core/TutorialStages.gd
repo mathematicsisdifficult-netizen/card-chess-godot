@@ -835,7 +835,7 @@ const STAGES: Array[Dictionary] = [
 		"p2_race": "slaughter_orc",
 		"goal": "'급행 열차(속력 2)'로 세로 2칸을 이동한 뒤, '선로 전환' 액티브로 노선을 가로로 바꾸세요.",
 		"hint": "1) (3,1) '급행 열차'를 클릭해 세로 2칸 앞 (1,1)으로 이동하세요.\n2) 우측 '선로 전환' 버튼을 눌러 노선을 가로로 전환하세요.",
-		"summary": "열차는 현재 노선(기본 세로) 방향으로 1~속력 칸만큼 경로 막힘 없이 이동하며, '선로 전환' 액티브(비용 없음, 턴당 1회)로 세로↔가로를 바꿉니다.",
+		"summary": "열차는 현재 노선(기본 세로) 방향으로 1~속력 칸만큼 경로 막힘 없이 이동하며, '선로 전환' 액티브(무료, 턴당 1회)로 세로↔가로를 바꿉니다.",
 		"steps": [
 			{
 				"title": "1단계: 속력 2 이동",
@@ -1418,7 +1418,7 @@ static func check_step_completed(engine: GameEngine, stage_idx: int, step_idx: i
 			if step_idx == 0:
 				return _has_own_card_at(engine, 1, "dwarf_maintenance_base", 3, 0)
 			var armor := engine.get_unit_at(3, 1)
-			return armor != null and armor.defense >= 6 and engine.get_building_at(1, 1) == null
+			return armor != null and armor.defense >= 4 and engine.get_building_at(1, 1) == null
 
 		"tut_3_5_dwarf_magic":
 			return engine.get_building_at(0, 2) == null and engine.hands[1].is_empty()

@@ -479,11 +479,13 @@ func _grant_basic_actions(card: CardData) -> void:
 		card.move_chances = 0
 		card.attack_chances = 0
 
-	# 바람 사원 패시브 오라: 아군 유닛 이동기회 +1 (소환턴 이동잠금 우선)
-	if card.category == CardData.Category.UNIT and card.hero_summon_lock_turn != turn_number \
-		and int(card.meta.get("summon_move_lock_turn", 0)) != turn_number \
-		and _has_ally_card_with_meta(card.owner, "wind_temple_move_aura"):
-		card.move_chances += 1
+	# 바람 사원 패시브 오라: 아군 유닛 이동기회 +1 / 사원 (소환턴 이동잠금 우선)
+	# 이동기회는 턴 종료 시 _clear_all_action_chances()로 소멸하므로 중첩되어도 이월되지 않는다.
+	var wind_temples := _count_ally_cards_with_meta(card.owner, "wind_temple_move_aura")
+	if card.category == CardData.Category.UNIT and wind_temples > 0 \
+		and card.hero_summon_lock_turn != turn_number \
+		and int(card.meta.get("summon_move_lock_turn", 0)) != turn_number:
+		card.move_chances += wind_temples
 
 
 func _clear_all_action_chances() -> void:
@@ -888,13 +890,17 @@ func _apply_damage(target: CardData, raw_amount: int, r: int, c: int, is_effect_
 		hp_lost = dmg
 		target.hp -= hp_lost
 	else:
-		def_absorbed = mini(target.defense, dmg)
-		target.defense -= def_absorbed
-		if target.maintenance_def_bonus > 0 and def_absorbed > 0:
-			target.maintenance_def_bonus = maxi(0, target.maintenance_def_bonus - def_absorbed)
-			target.maintenance_def_broken_turn = turn_number
-		hp_lost = dmg - def_absorbed
-		target.hp -= hp_lost
+		# 방어력은 초과 피해를 체력으로 전가하지 않는다.
+		# 방어력이 남아 있는 한 체력은 감소하지 않고, 0이 된 뒤의 공격부터 체력에 닿는다.
+		if target.defense > 0:
+			def_absorbed = mini(target.defense, dmg)
+			target.defense -= def_absorbed
+			if target.maintenance_def_bonus > 0 and def_absorbed > 0:
+				target.maintenance_def_bonus = maxi(0, target.maintenance_def_bonus - def_absorbed)
+				target.maintenance_def_broken_turn = turn_number
+		else:
+			hp_lost = dmg
+			target.hp -= hp_lost
 
 	events.append(GameEvent.make(GameEvent.Type.DAMAGE, {
 		"card": target, "amount": dmg, "def_absorbed": def_absorbed, "hp_lost": hp_lost,
