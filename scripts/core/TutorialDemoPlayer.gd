@@ -99,6 +99,7 @@ func handle_event(ev: GameEvent) -> void:
 
 			var tok := _spawn_ghost_token(card, Vector2i(r, c))
 			var is_meat_drop := bool(ev.payload.get("is_meat", false))
+			var is_deploy := bool(ev.payload.get("is_deploy", false))
 			if is_meat_drop:
 				if snd != null:
 					snd.play_sfx("attack_hit", 0.04, 1.0)
@@ -107,8 +108,10 @@ func handle_event(ev: GameEvent) -> void:
 				await tok.play_drop_bounce()
 			else:
 				if snd != null:
-					snd.play_sfx("card_summon", 0.06)
-					snd.play_sfx("card_place", 0.05, -2.0)
+					if is_deploy:
+						snd.play_sfx("card_place", 0.05, -2.0)
+					else:
+						snd.play_sfx("card_summon", 0.06)
 				if vfx != null:
 					vfx.spawn_summon_ring(tile_center, card.get_race_color().lightened(0.2), card.race)
 					vfx.spawn_landing_dust(tile_center)

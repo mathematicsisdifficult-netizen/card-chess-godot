@@ -151,7 +151,8 @@ func start_new_game_with_decks(
 	p2_deck_ids: Array,
 	p1_race: String = "slaughter_orc",
 	p2_race: String = "treelord_elf",
-	starting_player: int = 1
+	starting_player: int = 1,
+	shuffle_decks: bool = true
 ) -> Array[GameEvent]:
 	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
 	var events: Array[GameEvent] = []
@@ -178,8 +179,8 @@ func start_new_game_with_decks(
 		grid.append(row_arr)
 
 	decks = {
-		1: db.build_decks_from_card_ids(p1_deck_ids, 1, _next_id_ref),
-		2: db.build_decks_from_card_ids(p2_deck_ids, 2, _next_id_ref),
+		1: db.build_decks_from_card_ids(p1_deck_ids, 1, _next_id_ref, shuffle_decks),
+		2: db.build_decks_from_card_ids(p2_deck_ids, 2, _next_id_ref, shuffle_decks),
 	}
 	hands = {1: [], 2: []}
 	graveyard = {1: [], 2: []}
@@ -211,6 +212,8 @@ func _pop_deck(player: int, category: CardData.Category) -> CardData:
 
 
 func get_deck_count(player: int, category: CardData.Category) -> int:
+	if not decks.has(player) or not decks[player].has(category):
+		return 0
 	return decks[player][category].size()
 
 
@@ -225,7 +228,7 @@ func are_all_decks_empty() -> bool:
 
 
 func in_bounds(r: int, c: int) -> bool:
-	return r >= 0 and r < ROWS and c >= 0 and c < COLS
+	return r >= 0 and r < grid.size() and c >= 0 and c < grid[r].size()
 
 
 func get_unit_at(r: int, c: int) -> CardData:
@@ -409,6 +412,8 @@ func get_capture_cell_owner(r: int, c: int) -> int:
 func get_capture_scores() -> Dictionary:
 	var p1 := 0
 	var p2 := 0
+	if grid.size() < ROWS:
+		return {1: 0, 2: 0}
 	for r in ROWS:
 		for c in COLS:
 			var o := get_capture_cell_owner(r, c)
@@ -482,6 +487,8 @@ func _grant_basic_actions(card: CardData) -> void:
 
 
 func _clear_all_action_chances() -> void:
+	if grid.size() < ROWS:
+		return
 	for r in ROWS:
 		for c in COLS:
 			for card in get_cards_at(r, c):
@@ -728,7 +735,7 @@ func play_card(player: int, card_id: int, target_r: int, target_c: int, second_r
 	_sync_hero_auras()
 
 	events.append(GameEvent.make(GameEvent.Type.SUMMON, {
-		"player": player, "card": card, "r": target_r, "c": target_c, "from_summon_magic": false,
+		"player": player, "card": card, "r": target_r, "c": target_c, "from_summon_magic": false, "is_deploy": true,
 	}))
 	events.append_array(_check_capture_victory())
 	return events
@@ -1243,6 +1250,21 @@ func surrender(player: int) -> Array[GameEvent]:
 	_clear_all_action_chances()
 	events.append(GameEvent.make(GameEvent.Type.GAME_OVER, {
 		"winner": opponent, "reason": "surrender", "surrendered_player": player,
+	}))
+	return events
+
+
+## 연결 끊김(탈주) 부전승: 상대 연결 종료 시 남은 플레이어 승리
+func forfeit_by_disconnect(disconnected_player: int) -> Array[GameEvent]:
+	var events: Array[GameEvent] = []
+	if is_game_over or (disconnected_player != 1 and disconnected_player != 2):
+		return events
+	var opponent := 2 if disconnected_player == 1 else 1
+	winner = opponent
+	is_game_over = true
+	_clear_all_action_chances()
+	events.append(GameEvent.make(GameEvent.Type.GAME_OVER, {
+		"winner": opponent, "reason": "opponent_disconnected", "disconnected_player": disconnected_player,
 	}))
 	return events
 
