@@ -1839,7 +1839,15 @@ func _handle_event(ev: GameEvent) -> void:
 			var c: int = ev.payload["c"]
 			var tok := _spawn_token(card, Vector2i(r, c))
 			var center: Vector2 = get_tile(r, c).get_center_global()
-			sound_mgr.play_sfx("victory", 0.0)
+			match card.race:
+				"rail_dwarf":
+					sound_mgr.play_sfx("promote_dwarf_train", 0.0)
+				"slaughter_orc":
+					sound_mgr.play_sfx("promote_orc_butcher", 0.0)
+				"treelord_elf":
+					sound_mgr.play_sfx("promote_elf_treelord", 0.0)
+				_:
+					sound_mgr.play_sfx("victory", 0.0)
 			sound_mgr.play_race_hero_bgm(card.race, 0.15)
 			if card.race == "treelord_elf":
 				_trigger_emerald_wave(false)
@@ -1952,7 +1960,7 @@ func _handle_event(ev: GameEvent) -> void:
 				var b_center := _board_frame.global_position + _board_frame.size * 0.5
 				vfx_mgr.play_victory_wave(b_center, maxf(_board_frame.size.x, _board_frame.size.y) * 0.95)
 			else:
-				sound_mgr.play_sfx("destroy", 0.0)
+				sound_mgr.play_sfx("defeat", 0.0)
 			await _show_banner(msg, _dur(1.1))
 			_show_result_modal(w, reason)
 
@@ -2609,13 +2617,6 @@ func _show_hero_cutin(hero_card: CardData) -> void:
 	if _overlays == null:
 		return
 	if sound_mgr != null:
-		match hero_card.race:
-			"treelord_elf":
-				sound_mgr.play_sfx("emerald_chime", 0.02, 2.0)
-			"rail_dwarf":
-				sound_mgr.play_sfx("hammer_smash", 0.02, 2.0)
-			_:
-				sound_mgr.play_sfx("victory", 0.02, 0.0)
 		sound_mgr.play_race_hero_bgm(hero_card.race, 0.45)
 	await _overlays.show_hero_cutin(hero_card, _speed_mult)
 

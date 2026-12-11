@@ -21,12 +21,15 @@ const SFX_PATHS := {
 	"card_draw": "res://assets/sfx/card_draw.wav",
 	"card_summon": "res://assets/sfx/card_summon.wav",
 	"attack_hit": "res://assets/sfx/attack_hit.wav",
+	"attack_metal": "res://assets/sfx/attack_metal.wav",
+	"attack_heavy": "res://assets/sfx/attack_heavy.wav",
 	"shield_block": "res://assets/sfx/shield_block.wav",
 	"magic_cast": "res://assets/sfx/magic_cast.wav",
 	"heal": "res://assets/sfx/heal.wav",
 	"destroy": "res://assets/sfx/destroy.wav",
 	"turn_start": "res://assets/sfx/turn_start.wav",
 	"victory": "res://assets/sfx/victory.wav",
+	"defeat": "res://assets/sfx/defeat.wav",
 	"cleaver_chop": "res://assets/sfx/cleaver_chop.wav",
 	"bite_crunch": "res://assets/sfx/bite_crunch.wav",
 	"gear_winch": "res://assets/sfx/gear_winch.wav",
@@ -46,6 +49,14 @@ const SFX_PATHS := {
 	"buff_chime": "res://assets/sfx/buff_chime.wav",
 	"arrow_whoosh": "res://assets/sfx/arrow_whoosh.wav",
 	"rail_rumble": "res://assets/sfx/rail_rumble.wav",
+	"wind_attack": "res://assets/sfx/wind_attack.wav",
+	"solar_attack": "res://assets/sfx/solar_attack.wav",
+	"forest_attack": "res://assets/sfx/forest_attack.wav",
+	"grab_chain": "res://assets/sfx/grab_chain.wav",
+	"grab_latch": "res://assets/sfx/grab_latch.wav",
+	"promote_dwarf_train": "res://assets/sfx/promote_dwarf_train.wav",
+	"promote_orc_butcher": "res://assets/sfx/promote_orc_butcher.wav",
+	"promote_elf_treelord": "res://assets/sfx/promote_elf_treelord.wav",
 }
 
 var is_muted: bool = false
@@ -59,6 +70,8 @@ var _bgm_tween: Tween
 var _streams := {} # { key: AudioStream }
 var _bgm_cache := {} # { track_key: AudioStream }
 var _pool_index: int = 0
+var _player_tweens := {} # { AudioStreamPlayer: Tween }
+var _player_keys := {} # { AudioStreamPlayer: String }
 
 
 func _ready() -> void:
@@ -77,11 +90,9 @@ func _ready() -> void:
 	add_child(_bgm_player)
 
 	for key in SFX_PATHS.keys():
-		var path: String = SFX_PATHS[key]
-		if ResourceLoader.exists(path):
-			var res := load(path)
-			if res is AudioStream:
-				_streams[key] = res
+		var stream := _load_sfx_stream(SFX_PATHS[key])
+		if stream != null:
+			_streams[key] = stream
 
 	_ensure_procedural_sfx()
 
@@ -90,6 +101,16 @@ func _ready() -> void:
 	apply_audio_settings(ps.bgm_volume, ps.sfx_volume, ps.muted)
 	if initial_bgm != "":
 		play_bgm(initial_bgm, 0.0)
+
+
+func _load_sfx_stream(path: String) -> AudioStream:
+	if ResourceLoader.exists(path):
+		var res := load(path)
+		if res is AudioStream:
+			return res
+	if FileAccess.file_exists(path) and path.to_lower().ends_with(".wav"):
+		return AudioStreamWAV.load_from_file(path)
+	return null
 
 
 func _load_bgm_stream(track_key: String) -> AudioStream:
@@ -173,7 +194,9 @@ func set_muted(muted: bool) -> void:
 	ps.save_settings()
 	if is_muted:
 		for p in _players:
+			_kill_player_tween(p)
 			p.stop()
+			_player_keys.erase(p)
 
 
 func toggle_mute() -> bool:
@@ -181,15 +204,45 @@ func toggle_mute() -> bool:
 	return is_muted
 
 
-func play_sfx(key: String, pitch_jitter: float = 0.06, vol_offset_db: float = 0.0) -> void:
+func _kill_player_tween(p: AudioStreamPlayer) -> void:
+	if _player_tweens.has(p):
+		var tw: Tween = _player_tweens[p]
+		if tw != null and tw.is_valid():
+			tw.kill()
+		_player_tweens.erase(p)
+
+
+func stop_sfx(key: String) -> void:
+	for p in _players:
+		if _player_keys.get(p, "") == key:
+			_kill_player_tween(p)
+			p.stop()
+			_player_keys.erase(p)
+
+
+func play_sfx(key: String, pitch_jitter: float = 0.06, vol_offset_db: float = 0.0, base_pitch: float = 1.0) -> void:
 	if is_muted or sfx_volume <= 0.001 or not _streams.has(key) or _players.is_empty():
 		return
 	var p: AudioStreamPlayer = _players[_pool_index]
 	_pool_index = (_pool_index + 1) % _players.size()
+	_kill_player_tween(p)
+	_player_keys[p] = key
 	p.stream = _streams[key]
 	p.volume_db = linear_to_db(sfx_volume) - 3.0 + vol_offset_db
-	p.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
+	var jitter := randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
+	p.pitch_scale = base_pitch * jitter
 	p.play()
+	if key == "rail_rumble":
+		var tw := create_tween()
+		tw.tween_interval(0.35)
+		tw.tween_property(p, "volume_db", -60.0, 0.10)
+		tw.tween_callback(func() -> void:
+			if _player_keys.get(p, "") == "rail_rumble":
+				p.stop()
+				_player_keys.erase(p)
+			_player_tweens.erase(p)
+		)
+		_player_tweens[p] = tw
 
 
 ## 전용 WAV 파일이 없는 시그니처 효과음을 PCM AudioStreamWAV로 자동 합성
