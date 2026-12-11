@@ -12,6 +12,8 @@ const TOKEN_SIZE := Vector2(92, 100)
 
 var card_data: CardData
 var grid_pos: Vector2i = Vector2i(-1, -1)
+## BattleScene가 핫시트/온라인 관전 관점 전달용으로 설정한다.
+var viewer_player: int = 1
 
 var _aura: Panel
 var _back_peek: Panel
@@ -298,14 +300,15 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 	sb.shadow_size = 7
 	sb.shadow_offset = Vector2(0, 5)
 	sb.bg_color = Color(0.24, 0.20, 0.16) if is_building else Color(0.20, 0.16, 0.14)
-	sb.border_color = Color(0.42, 0.76, 1.0) if card_data.owner == 1 else Color(1.0, 0.44, 0.36)
+	var is_ally := card_data.owner == viewer_player
+	sb.border_color = Color(0.42, 0.76, 1.0) if is_ally else Color(1.0, 0.44, 0.36)
 	_body.add_theme_stylebox_override("panel", sb)
 
 	# 내부 초상화 배경
 	var inner_sb := StyleBoxFlat.new()
 	inner_sb.set_corner_radius_all(maxi(4, corner - 6))
 	var theme: Dictionary = card_data.get_race_theme()
-	var owner_tint := Color(0.16, 0.30, 0.48) if card_data.owner == 1 else Color(0.44, 0.16, 0.18)
+	var owner_tint := Color(0.16, 0.30, 0.48) if is_ally else Color(0.44, 0.16, 0.18)
 	inner_sb.bg_color = owner_tint.lerp(theme["art_bg"], 0.45)
 	inner_sb.border_color = Color(0.86, 0.72, 0.42, 0.65)
 	inner_sb.set_border_width_all(1)

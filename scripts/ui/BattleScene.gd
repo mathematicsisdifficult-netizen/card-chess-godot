@@ -61,6 +61,7 @@ var _input_ctrl: Node
 # 대전 모드 / 로컬 2P / 튜토리얼 상태
 var _match_mode: String = "ai" # "ai" | "local_2p" | "tutorial" | "online_pvp"
 var net_ctrl = null
+var _net_pending_request: bool = false
 var _tutorial_stage_idx: int = 0
 var _tutorial_step_idx: int = 0
 var _tutorial_cleared: bool = false
@@ -187,6 +188,7 @@ func _start_match() -> void:
 		_opponent_hand.visible = true
 	_waiting_hotseat_confirm = false
 	_pending_hotseat_switch = false
+	_net_pending_request = false
 	_hand_viewer_player = 1
 	if _preview_panel != null:
 		_preview_panel.clear_preview()
@@ -219,6 +221,8 @@ func _start_match() -> void:
 		net_ctrl.remote_events_applied.connect(_on_net_remote_events)
 		net_ctrl.desync_detected.connect(_on_net_desync)
 		net_ctrl.peer_error.connect(_on_net_peer_error)
+		net_ctrl.command_rejected.connect(_on_net_command_rejected)
+		net_ctrl.pending_request_changed.connect(_on_net_pending_request_changed)
 		net_ctrl.peer_disconnected.connect(_on_net_peer_disconnected)
 		if sess.online_transport != null and not sess.online_transport.is_peer_connected():
 			call_deferred("_on_net_peer_disconnected", "closed")
@@ -906,6 +910,8 @@ func _on_tutorial_next_stage() -> void:
 
 func _can_player_interact() -> bool:
 	if event_player.is_playing or engine.is_game_over or _waiting_hotseat_confirm or _tutorial_cleared:
+		return false
+	if _net_pending_request:
 		return false
 	if _tutorial_demo_active or _tutorial_wrong_active:
 		return false
@@ -2562,7 +2568,7 @@ func _refresh_controls_state() -> void:
 	_end_turn_btn.disabled = not is_play
 	_end_turn_btn.modulate = Color(0.75, 1.15, 0.78) if is_play else Color(0.65, 0.65, 0.68)
 	if _surrender_btn != null:
-		_surrender_btn.disabled = engine.is_game_over or event_player.is_playing
+		_surrender_btn.disabled = engine.is_game_over or event_player.is_playing or _net_pending_request
 	if _grave_btn != null:
 		_grave_btn.text = "묘지 (%d / %d)" % [engine.graveyard[1].size(), engine.graveyard[2].size()]
 
@@ -2571,6 +2577,8 @@ func _refresh_controls_state() -> void:
 	if engine.is_game_over:
 		var res := "무승부" if engine.winner == -1 else ("P1 승리" if engine.winner == 1 else "P2 승리")
 		_phase_hint_label.text = "게임 종료! (%s)" % res
+	elif _net_pending_request:
+		_phase_hint_label.text = "서버 승인 대기 중..."
 	elif event_player.is_playing:
 		_phase_hint_label.text = "전장 연출 재생 중..."
 	elif has_beam:
@@ -2666,6 +2674,20 @@ func _on_net_desync(seq: int, _expected_hash: String, _actual_hash: String) -> v
 
 func _on_net_peer_error(reason: String) -> void:
 	_show_warning_notice("네트워크 오류: %s" % reason)
+
+
+func _on_net_command_rejected(seq: int, reason: String) -> void:
+	_show_warning_notice("행동이 서버에서 거부되었습니다 (seq %d): %s" % [seq, reason])
+
+
+func _on_net_pending_request_changed(pending: bool) -> void:
+	_net_pending_request = pending
+	if pending:
+		_cancel_drag()
+		_cancel_pending_target()
+		if _input_ctrl != null:
+			_input_ctrl.selected_token_id = -1
+	_refresh_controls_state()
 
 
 func _on_net_peer_disconnected(_reason: String) -> void:

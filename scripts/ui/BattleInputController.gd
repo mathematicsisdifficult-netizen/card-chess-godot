@@ -318,7 +318,7 @@ func _get_tile_under_global_pos(gpos: Vector2) -> Vector2i:
 		for c in GameEngine.COLS:
 			var tile: BoardTile = _battle._tiles[r][c]
 			if tile.get_global_rect().has_point(gpos):
-				return Vector2i(r, c)
+				return _battle.view_to_grid(r, c)
 	return Vector2i(-1, -1)
 
 
