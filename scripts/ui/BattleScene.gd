@@ -1984,6 +1984,20 @@ func _spawn_token(card: CardData, grid_pos: Vector2i) -> BoardToken:
 	return tok
 
 
+func _collect_runtime_keywords_for_card(card: CardData) -> Array[String]:
+	var kws: Array[String] = []
+	if card == null or engine == null:
+		return kws
+	if card.category == CardData.Category.UNIT:
+		if engine._has_ally_card_with_meta(card.owner, "forest_temple_return_aura"):
+			kws.append("귀환")
+		if engine._has_ally_card_with_meta(card.owner, "direct_dismantle_aura"):
+			kws.append("해체")
+		if card.is_train() and card.track_axis == "horizontal" and engine._has_ally_card_with_meta(card.owner, "maintenance_def_aura"):
+			kws.append("방어기회")
+	return kws
+
+
 func _on_token_hovered(token: BoardToken, is_hovering: bool) -> void:
 	if _preview_panel == null:
 		return
@@ -1994,7 +2008,8 @@ func _on_token_hovered(token: BoardToken, is_hovering: bool) -> void:
 		var partner: CardData = null
 		if co_mode != "":
 			partner = engine.get_building_at(r, c) if token.card_data.category == CardData.Category.UNIT else engine.get_unit_at(r, c)
-		_preview_panel.show_card(token.card_data, true, partner, co_mode)
+		var runtime_kws := _collect_runtime_keywords_for_card(token.card_data)
+		_preview_panel.show_card(token.card_data, true, partner, co_mode, runtime_kws, engine.turn_number)
 	else:
 		_preview_panel.clear_preview()
 
@@ -2445,7 +2460,8 @@ func _flip_coexist_cell(cell: Vector2i) -> void:
 	if is_instance_valid(new_tok):
 		await new_tok.play_flip_in()
 		var partner := engine.get_building_at(cell.x, cell.y) if new_front.category == CardData.Category.UNIT else engine.get_unit_at(cell.x, cell.y)
-		_preview_panel.show_card(new_front, true, partner, engine.get_coexist_mode(cell.x, cell.y))
+		var runtime_kws := _collect_runtime_keywords_for_card(new_front)
+		_preview_panel.show_card(new_front, true, partner, engine.get_coexist_mode(cell.x, cell.y), runtime_kws, engine.turn_number)
 
 
 func _update_deck_counts() -> void:

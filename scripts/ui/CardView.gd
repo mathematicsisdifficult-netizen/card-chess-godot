@@ -35,11 +35,17 @@ var _ribbon_panel: PanelContainer
 var _name_label: Label
 var _parchment_panel: PanelContainer
 var _type_label: Label
-var _desc_label: Label
+var _desc_label: RichTextLabel
 var _atk_badge: Label
 var _hp_badge: Label
 var _def_badge: Label
 var _spd_badge: Label
+var _action_badge: Label
+var _satiety_badge: Label
+var _top_left_row: HBoxContainer
+var _top_right_row: HBoxContainer
+var _return_badge: BoardToken.StatusEmblem
+var _bottom_status_row: HBoxContainer
 var _tween: Tween
 var _pulse_time: float = 0.0
 
@@ -221,33 +227,75 @@ func _build_nodes() -> void:
 	_type_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p_vbox.add_child(_type_label)
 
-	_desc_label = Label.new()
+	_desc_label = RichTextLabel.new()
+	_desc_label.bbcode_enabled = true
+	_desc_label.fit_content = false
+	_desc_label.scroll_active = false
 	_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_desc_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_desc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_desc_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_desc_label.add_theme_font_size_override("font_size", 10)
-	_desc_label.add_theme_color_override("font_color", Color(0.16, 0.11, 0.08))
+	_desc_label.add_theme_font_size_override("normal_font_size", 10)
+	_desc_label.add_theme_font_size_override("bold_font_size", 10)
+	_desc_label.add_theme_color_override("default_color", Color(0.16, 0.11, 0.08))
 	_desc_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p_vbox.add_child(_desc_label)
 
-	# 6) 입체 스탯 보석 (좌상단 속력, 좌하단 ATK, 중앙하단 DEF, 우하단 HP)
-	_spd_badge = _make_gem_badge(Color(0.12, 0.62, 0.56), Color(0.56, 0.98, 0.92), 8)
-	_spd_badge.position = Vector2(-6, -6)
-	_spd_badge.visible = false
-	add_child(_spd_badge)
+	# 6) 입체 스탯 보석 및 표준 분산 배지 컨테이너
+	# 좌상단: 열차 속력 / 마법사 행동력 / 오크 포만감 (3종만 유지)
+	_top_left_row = HBoxContainer.new()
+	_top_left_row.position = Vector2(-6, -6)
+	_top_left_row.add_theme_constant_override("separation", 2)
+	_top_left_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_top_left_row)
 
+	_spd_badge = _make_gem_badge(Color(0.12, 0.62, 0.56), Color(0.56, 0.98, 0.92), 8)
+	_spd_badge.visible = false
+	_top_left_row.add_child(_spd_badge)
+
+	_action_badge = _make_gem_badge(Color(0.52, 0.20, 0.88), Color(0.88, 0.68, 1.0), 8)
+	_action_badge.visible = false
+	_top_left_row.add_child(_action_badge)
+
+	_satiety_badge = _make_gem_badge(Color(0.84, 0.16, 0.20), Color(1.0, 0.68, 0.64), 8)
+	_satiety_badge.visible = false
+	_top_left_row.add_child(_satiety_badge)
+
+	# 우상단: 방어 및 생존 관련 상태 배지 (귀환, 방어력/방어기회)
+	_top_right_row = HBoxContainer.new()
+	_top_right_row.position = Vector2(CARD_SIZE.x - 86, -6)
+	_top_right_row.custom_minimum_size = Vector2(92, 32)
+	_top_right_row.alignment = BoxContainer.ALIGNMENT_END
+	_top_right_row.add_theme_constant_override("separation", 2)
+	_top_right_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_top_right_row)
+
+	_return_badge = BoardToken.StatusEmblem.new("return", 0, false, 26.0)
+	_return_badge.visible = false
+	_top_right_row.add_child(_return_badge)
+
+	_def_badge = _make_gem_badge(Color(0.18, 0.48, 0.86), Color(0.74, 0.90, 1.0), 8)
+	_top_right_row.add_child(_def_badge)
+
+	# 좌하단 ATK, 우하단 HP
 	_atk_badge = _make_gem_badge(Color(0.86, 0.50, 0.10), Color(1.0, 0.86, 0.48), 16)
 	_atk_badge.position = Vector2(-6, CARD_SIZE.y - 29)
 	add_child(_atk_badge)
 
-	_def_badge = _make_gem_badge(Color(0.18, 0.48, 0.86), Color(0.74, 0.90, 1.0), 8)
-	_def_badge.position = Vector2(CARD_SIZE.x * 0.5 - 15, CARD_SIZE.y - 26)
-	add_child(_def_badge)
-
 	_hp_badge = _make_gem_badge(Color(0.78, 0.16, 0.20), Color(1.0, 0.78, 0.56), 16)
 	_hp_badge.position = Vector2(CARD_SIZE.x - 26, CARD_SIZE.y - 29)
 	add_child(_hp_badge)
+
+	# 하단 테두리 중앙: 동적 상태이상 배지 (ATK/HP와 겹치지 않게 x:28..114)
+	_bottom_status_row = HBoxContainer.new()
+	_bottom_status_row.position = Vector2(28, CARD_SIZE.y - 24)
+	_bottom_status_row.custom_minimum_size = Vector2(86, 22)
+	_bottom_status_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_bottom_status_row.add_theme_constant_override("separation", 2)
+	_bottom_status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom_status_row.visible = false
+	add_child(_bottom_status_row)
 
 
 func _make_gem_badge(bg: Color, rim: Color, radius: int) -> Label:
@@ -320,6 +368,14 @@ func _rebuild_visuals() -> void:
 		_def_badge.visible = false
 		if _spd_badge != null:
 			_spd_badge.visible = false
+		if _action_badge != null:
+			_action_badge.visible = false
+		if _satiety_badge != null:
+			_satiety_badge.visible = false
+		if _return_badge != null:
+			_return_badge.visible = false
+		if _bottom_status_row != null:
+			_bottom_status_row.visible = false
 		_glow.visible = false
 		return
 
@@ -400,21 +456,31 @@ func _rebuild_visuals() -> void:
 		_art_sub.text = card_data.get_category_label()
 	_name_label.text = card_data.name
 	_type_label.text = "%s · %s" % [card_data.get_category_label(), sub_lbl]
-	_desc_label.text = card_data.effect_text
+	_desc_label.text = CardDatabase.highlight_keywords_bbcode(card_data.effect_text)
 
 	var show_stats := card_data.category != CardData.Category.MAGIC
 	_atk_badge.visible = show_stats and (card_data.category == CardData.Category.UNIT or card_data.atk > 0)
-	_atk_badge.text = str(card_data.atk)
-	_atk_badge.add_theme_color_override("font_color", Color(0.45, 1.0, 0.55) if card_data.atk > card_data.innate_atk else Color.WHITE)
+	var eff_atk := card_data.get_effective_atk()
+	_atk_badge.text = str(eff_atk)
+	if card_data.temp_atk > 0:
+		_atk_badge.add_theme_color_override("font_color", Color(1.0, 0.88, 0.34))
+	else:
+		_atk_badge.add_theme_color_override("font_color", Color(0.45, 1.0, 0.55) if card_data.atk > card_data.innate_atk else Color.WHITE)
 
 	_hp_badge.visible = show_stats
 	_hp_badge.text = str(maxi(0, card_data.hp))
 	var hp_col := Color(1.0, 0.52, 0.52) if card_data.hp < card_data.max_hp else (Color(0.45, 1.0, 0.55) if card_data.hp > card_data.innate_hp else Color.WHITE)
 	_hp_badge.add_theme_color_override("font_color", hp_col)
 
+	# 우상단: 방어기회(DEF) + 귀환(생존)
 	_def_badge.visible = show_stats and card_data.defense > 0
 	_def_badge.text = str(card_data.defense)
+	var has_return := show_stats and (bool(card_data.meta.get("return", false)) or bool(card_data.meta.get("enemy_return", false)) or int(card_data.meta.get("return_for_owner", 0)) > 0)
+	if _return_badge != null:
+		_return_badge.visible = has_return
+	_race_tag.position = Vector2(CARD_SIZE.x - 42, 29 if (_def_badge.visible or has_return) else 6)
 
+	# 좌상단: 3종 핵심 수치/자원만 유지 (열차 속력, 마법사 행동력, 오크 포만감)
 	if _spd_badge != null:
 		_spd_badge.visible = show_stats and card_data.is_train()
 		if card_data.is_train():
@@ -422,7 +488,48 @@ func _rebuild_visuals() -> void:
 			var base_spd: int = int(card_data.meta.get("speed", 0))
 			_spd_badge.add_theme_color_override("font_color", Color(0.72, 1.0, 0.94) if card_data.speed > base_spd else Color.WHITE)
 
+	if _action_badge != null:
+		var is_mage := show_stats and card_data.category == CardData.Category.UNIT and card_data.behavior == "mage"
+		_action_badge.visible = is_mage
+		if is_mage:
+			var full := card_data.move_chances >= 1 and card_data.attack_chances >= 1
+			_action_badge.text = "1" if full else "0"
+			_action_badge.add_theme_color_override("font_color", Color.WHITE if full else Color(0.76, 0.68, 0.88))
+
+	if _satiety_badge != null:
+		var sat_total: int = card_data.satiety_atk + card_data.satiety_hp
+		_satiety_badge.visible = show_stats and sat_total > 0
+		if sat_total > 0:
+			_satiety_badge.text = str(sat_total)
+			_satiety_badge.add_theme_color_override("font_color", Color(1.0, 0.88, 0.82))
+
+	# 하단 중앙: 이동·특수 속성 및 지속 상태 배지 (선로 방향, 기동, 철거, 영웅, 지속 피해, 이동불가)
+	_refresh_bottom_badges(show_stats)
+
 	_glow.visible = is_playable and not is_face_down and not is_preview_mode and not is_magic_card
+
+
+func _refresh_bottom_badges(show_stats: bool) -> void:
+	if _bottom_status_row == null or card_data == null:
+		return
+	for ch in _bottom_status_row.get_children():
+		ch.queue_free()
+	if not show_stats:
+		_bottom_status_row.visible = false
+		return
+
+	# 하단 테두리: 동적 부여 상태이상만 표시 (천둥 도트 피해, 이동 불가)
+	var has_any := false
+	var thunder_turns: int = int(card_data.meta.get("thunder_dot_turns", 0))
+	if thunder_turns > 0:
+		_bottom_status_row.add_child(BoardToken.StatusEmblem.new("thunder", thunder_turns, false, 20.0))
+		has_any = true
+
+	if card_data.immobile_until_turn > 0:
+		_bottom_status_row.add_child(BoardToken.StatusEmblem.new("immobile", card_data.immobile_until_turn, false, 20.0))
+		has_any = true
+
+	_bottom_status_row.visible = has_any
 
 
 const ART_FALLBACKS := {
@@ -431,7 +538,7 @@ const ART_FALLBACKS := {
 }
 
 
-static func _load_tex(path: String) -> Texture2D:
+static func load_card_texture(path: String) -> Texture2D:
 	if path == "":
 		return null
 	if _tex_cache.has(path):
@@ -448,6 +555,10 @@ static func _load_tex(path: String) -> Texture2D:
 			_tex_cache[path] = fb_res
 			return fb_res
 	return null
+
+
+static func _load_tex(path: String) -> Texture2D:
+	return load_card_texture(path)
 
 
 func _draw_magic_diamond() -> void:
