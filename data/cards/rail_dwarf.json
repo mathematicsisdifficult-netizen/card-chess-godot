@@ -7,11 +7,10 @@
       "category": "unit",
       "atk": 1,
       "hp": 5,
-      "defense": 1,
+      "defense": 3,
       "behavior": "train",
       "building_type": "",
-      "effect_text": "철거+1 · 매턴 HP+1 · 액티브(무료) 노선전환",
-      "rules_text": "상시 철거+1 · 자동 매턴 HP+1 · 액티브(무료, 턴당 1회) 노선전환",
+      "effect_text": "상시 철거+1 · 자동 매턴 HP+1 · 액티브(무료) 노선전환",
       "meta": {
         "speed": 1,
         "demolition": 1,
@@ -27,11 +26,10 @@
       "category": "unit",
       "atk": 1,
       "hp": 3,
-      "defense": 1,
+      "defense": 3,
       "behavior": "train",
       "building_type": "",
-      "effect_text": "철거+3 · 건물 파괴 시 이동기회+1 · 액티브(무료) 노선전환",
-      "rules_text": "상시 철거+3 · 반응 적 건물 파괴 시 이동기회+1 · 액티브(무료, 턴당 1회) 노선전환",
+      "effect_text": "상시 철거+3 · 반응 적 건물 파괴 시 이동+1 · 액티브(무료) 노선전환",
       "meta": {
         "speed": 1,
         "demolition": 3,
@@ -47,11 +45,10 @@
       "category": "unit",
       "atk": 1,
       "hp": 3,
-      "defense": 0,
+      "defense": 3,
       "behavior": "train",
       "building_type": "",
-      "effect_text": "철거+1 · 액티브(무료) 노선전환",
-      "rules_text": "상시 철거+1 · 액티브(무료, 턴당 1회) 노선전환",
+      "effect_text": "상시 철거+1 · 액티브(무료) 노선전환",
       "meta": {
         "speed": 2,
         "demolition": 1,
@@ -70,8 +67,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "수용 · 열차 파괴 시 잔해 · 액티브(잔해 제물) 묘지 열차 소환",
-      "rules_text": "상시 수용 · 반응 아군 열차 파괴 시 그 칸에 잔해 소환 · 액티브(잔해 제물, 턴당 1회) 묘지의 아군 열차 1장을 이 칸에 소환 · 기본 행동 지급 (빈 칸만)",
+      "effect_text": "상시 수용 · 반응 아군 열차 파괴 시 잔해 소환 · 액티브(잔해 제물) 묘지 열차 소환",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
@@ -90,8 +86,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "수용 · 오라 가로 열차 DEF+1 · 액티브(잔해 제물) DEF+3",
-      "rules_text": "상시 수용 · 오라 가로 열차 DEF+1 (기지 수만큼 중첩) · 액티브(잔해 제물, 턴당 1회) 필드 아군 열차 1장에 DEF+3 영구 부여",
+      "effect_text": "상시 수용 · 오라 가로 열차 DEF+1 비누적 · 액티브(잔해 제물) DEF+3 부여",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
@@ -110,8 +105,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "수용 · 오라 세로 열차 ATK+1 속력+1 (급행 제외) · 액티브(잔해 제물) 행동력+1",
-      "rules_text": "상시 수용 · 오라 세로 열차 ATK+1 속력+1 (급행 제외 · 기지 수만큼 중첩) · 액티브(잔해 제물, 턴당 1회) 필드 아군 유닛 1장에 행동력+1",
+      "effect_text": "상시 수용 · 오라 세로 열차 ATK+1 속력+1 급행 제외 · 액티브(잔해 제물) 행동력+1",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
@@ -131,8 +125,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "액티브(행동력 1) 같은 노선 적 충돌 · HP+DEF 피해 후 적 고유 ATK 반동",
-      "rules_text": "액티브(행동 1) 같은 노선 첫 적에게 HP+DEF 피해 · 적 고유 ATK만큼 반동",
+      "effect_text": "액티브(행동력 1) 같은 노선 열차와 적 충돌 · HP+DEF 피해 후 고유 ATK 반동",
       "meta": {
         "magic_type": "normal",
         "spell_kind": "head_on_collision",
@@ -151,7 +144,6 @@
       "behavior": "",
       "building_type": "",
       "effect_text": "액티브(무료) 적 건물 파괴 · 수용 유닛 동반 파괴",
-      "rules_text": "액티브(무료) 적 건물 파괴 · 수용 유닛도 파괴",
       "meta": {
         "magic_type": "normal",
         "spell_kind": "demolish_building"
@@ -168,8 +160,7 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "액티브(무료) 아군 열차 행동력+1 (급행 제외)",
-      "rules_text": "액티브(무료) 아군 열차 1장 행동력+1 (급행 제외)",
+      "effect_text": "액티브(무료) 아군 열차 행동력+1 · 급행 제외",
       "meta": {
         "magic_type": "normal",
         "spell_kind": "accelerate_train"
@@ -183,11 +174,10 @@
       "category": "unit",
       "atk": 2,
       "hp": 5,
-      "defense": 1,
+      "defense": 3,
       "behavior": "train",
       "building_type": "",
-      "effect_text": "아군 열차 속력+1 · 액티브(무료) 노선전환 · 액티브(이동기회 1) 논스톱",
-      "rules_text": "자동 매턴 아군 열차 속력+1 · 액티브(무료, 턴당 1회) 노선전환 · 액티브(이동기회 1, 턴당 1회) 논스톱",
+      "effect_text": "자동 아군 열차 속력+1 · 액티브(무료) 노선전환 · 액티브(이동기회 1) 논스톱",
       "meta": {
         "hero": true,
         "speed": 1,
