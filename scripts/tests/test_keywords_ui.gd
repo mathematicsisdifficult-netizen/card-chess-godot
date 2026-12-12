@@ -14,6 +14,7 @@ func _assert(cond: bool, msg: String) -> void:
 
 func _initialize() -> void:
 	_test_keywords_json_loaded()
+	_test_runaway_defense()
 	_test_bbcode_highlighting_and_longest_match()
 	_test_all_cards_have_effect_and_rules_text()
 	_test_card_view_highlights_body_not_title()
@@ -24,6 +25,21 @@ func _initialize() -> void:
 
 	print("Keywords & UI Test Summary: %d passed, %d failed" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
+
+
+func _test_runaway_defense() -> void:
+	var hero := CardDatabase.create_card_instance("dwarf_runaway_train", 808, 1)
+	var panel := CardPreviewPanel.new()
+	panel._ready()
+	panel.show_card(hero, true, null, "", ["방어기회"])
+	_assert(hero.defense == 1 and hero.rules_text.contains("방어력 +1"), "Runaway train starts with DEF 1")
+	_assert(panel._passive_label.get_parsed_text().contains("방어력 +1"), "Preview shows DEF +1")
+	_assert(panel._keyword_label.text.contains("[b]방어력[/b]") and not (panel._keyword_label.text + panel._status_label.text).contains("방어기회"), "Runaway train uses DEF even with a maintenance aura")
+	panel.free()
+	var engine := GameEngine.new()
+	engine.set_card_at(1, 1, hero)
+	engine._apply_damage(hero, 3, 1, 1, false)
+	_assert(hero.hp == 3 and hero.defense == 0, "DEF 1 absorbs one point of a three-point hit")
 
 
 func _test_keywords_json_loaded() -> void:
@@ -83,13 +99,13 @@ func _test_preview_panel_static_and_dynamic_keywords() -> void:
 	_assert(panel._active_panel.visible, "Active panel should be visible for hero")
 	_assert(panel._passive_panel.visible, "Passive panel should be visible for hero")
 	_assert(panel._active_panel.get_index() < panel._passive_panel.get_index(), "[액티브] must be ordered above [패시브]")
-	_assert(panel._active_label.text.find("[액티브]") >= 0 and panel._active_label.text.find("[조건: 무료, 턴당 1회]") >= 0, "Active label should highlight [액티브] and [조건: ...]")
-	_assert(panel._passive_label.text.find("[패시브]") >= 0, "Passive label should contain [패시브]")
+	_assert(panel._active_label.get_parsed_text() == "그랩 · 무료 · 아군 턴 1회", "Show skill, cost and timing once")
+	_assert(panel._passive_label.get_parsed_text() == "도살 · 아군 유닛에 직접해체 부여", "Show both passives and aura target")
 	_assert(not panel._status_panel.visible, "Status panel must be hidden for hand preview (is_on_board = false)")
-	_assert(not panel._action_bar_panel.visible, "Action bar must be hidden for hand preview")
+	_assert(panel._active_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Active panel must be read-only (no click handling)")
 	_assert(panel._keyword_panel.visible, "Keyword panel should be visible for hero")
 	_assert(panel._keyword_label.text.find("• [b]도살[/b]: ") >= 0, "Keyword box should contain • [b]도살[/b]: ...")
-	_assert(panel._keyword_label.text.find("• [b]해체[/b]: ") >= 0, "Keyword box should contain • [b]해체[/b]: ...")
+	_assert(panel._keyword_label.text.count("• [b]직접해체[/b]: ") == 1 and not panel._keyword_label.text.contains("• [b]해체[/b]"), "Direct dismantling must have its own explanation")
 	_assert(panel._keyword_label.text.find("• [b]그랩[/b]: ") >= 0, "Keyword box should contain • [b]그랩[/b]: ...")
 
 	# 2) 동적 부여 키워드 및 현재 적용 상태 검증: 원래 키워드가 없는 카드에 런타임으로 귀환, 방어기회, 포만감 부여
@@ -101,11 +117,10 @@ func _test_preview_panel_static_and_dynamic_keywords() -> void:
 	plain.move_chances = 1
 	plain.attack_chances = 1
 	panel.show_card(plain, true)
-	_assert(panel._action_bar_panel.visible, "Action bar must be visible on board")
-	_assert(panel._action_bar_panel.get_index() < panel._stats_panel.get_index(), "Action bar must be directly above stats panel")
-	_assert(panel._action_bar_label.text.find("[🟢 이동 가능]") >= 0 and panel._action_bar_label.text.find("[🔴 공격 가능]") >= 0, "Action bar should show move and attack badges")
+	_assert(panel._stats_panel.visible, "Stats panel must be visible on board")
+	_assert(panel._header_box.get_child_count() >= 2 and panel._stats_panel.get_parent() == panel._header_box, "Stats panel lives in header without an action-opportunity bar")
 	panel.show_card(plain, true, null, "", [], 0, false, false)
-	_assert(panel._action_bar_label.text.find("[이동 불가]") >= 0 and panel._action_bar_label.text.find("[공격 불가]") >= 0, "Action bar should show disabled badges when unavailable")
+	_assert(panel._stats_panel.visible, "Stats panel stays visible regardless of move/attack availability (no action bar)")
 	panel.show_card(plain, true)
 	_assert(panel._status_panel.visible, "Status panel should be visible on board with runtime statuses")
 	_assert(panel._keyword_panel.visible, "Keyword panel should be visible for runtime-granted keywords")
@@ -182,7 +197,7 @@ func _test_preview_panel_layout_and_longest_cards_overflow() -> void:
 		panel.show_card(card, true, partner, "housing", ["귀환", "방어기회", "기동"], 3, true, true, active_states)
 		panel.size = Vector2(238, 432)
 
-		_assert(panel._action_bar_panel.visible, "%s action bar visible" % cid)
+		_assert(panel._stats_panel.visible, "%s stats panel visible (no action bar)" % cid)
 		_assert(panel._active_label.text.find("클릭하여 발동") < 0, "%s active label must not contain redundant click prompt" % cid)
 		_assert(panel._stats_label.text.find("(+") >= 0 or panel._stats_label.text.find("(-") >= 0, "%s stats delta colorized" % cid)
 		_assert(panel._partner_panel.visible and panel._partner_label.text.find("※ 수용 중: %s (HP %d)" % [partner.name, partner.hp]) >= 0, "%s partner summary formatted" % cid)

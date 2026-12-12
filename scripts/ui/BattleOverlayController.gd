@@ -13,6 +13,7 @@ signal hotseat_confirmed
 signal tutorial_next_requested
 signal tutorial_retry_requested
 signal tutorial_replay_requested
+signal tutorial_demo_skip_requested
 signal forced_reckoning_confirmed
 signal forced_reckoning_cancelled
 
@@ -57,9 +58,8 @@ var _tut_title_lbl: Label
 var _tut_actions_row: HBoxContainer
 var _tut_goal_lbl: Label
 var _tut_guide_lbl: Label
-var _tut_hint_lbl: Label
-var _tut_hint_btn: Button
 var _tut_replay_btn: Button
+var _tut_demo_skip_btn: Button
 var _tut_demo_lbl: Label
 var _tut_error_lbl: Label
 var _tut_wrong_marker: Label
@@ -225,7 +225,7 @@ func open_graveyard_selection(
 		_grave_modal.open_for_selection(engine, player, title_text, filter_fn, on_selected, on_cancelled)
 
 
-func show_result_modal(w: int, reason: String, engine: GameEngine, is_local_2p: bool = false, viewer_player: int = 1) -> void:
+func show_result_modal(w: int, reason: String, engine: GameEngine, is_local_2p: bool = false, viewer_player: int = 1, practice_review: String = "") -> void:
 	if is_local_2p:
 		_result_title.text = "무승부!" if w == -1 else ("플레이어 1 승리!" if w == 1 else "플레이어 2 승리!")
 	else:
@@ -243,8 +243,8 @@ func show_result_modal(w: int, reason: String, engine: GameEngine, is_local_2p: 
 	if _result_race_btn != null:
 		_result_race_btn.visible = not is_disconnect
 	var scores := engine.get_capture_scores()
-	_result_stats.text = "종료 사유: %s\n총 진행 턴: %d턴\n최종 점령: P1 %d칸  vs  P2 %d칸" % [
-		reason_txt, engine.turn_number, scores[1], scores[2]
+	_result_stats.text = "종료 사유: %s\n총 진행 턴: %d턴\n최종 점령: P1 %d칸  vs  P2 %d칸%s" % [
+		reason_txt, engine.turn_number, scores[1], scores[2], ("\n\n" + practice_review) if practice_review != "" else ""
 	]
 	_result_modal.visible = true
 
@@ -256,11 +256,11 @@ func show_hotseat_curtain(player_num: int, race_label: String, turn_num: int) ->
 
 
 func show_tutorial_hud(stage: Dictionary, step_idx: int = 0, total_steps: int = 1, step_data: Dictionary = {}) -> void:
+	set_tutorial_demo_skip_visible(false)
 	var step_tag := "  [단계 %d / %d]" % [step_idx + 1, maxi(1, total_steps)] if total_steps > 1 else ""
-	_tut_title_lbl.text = "%s  (%s)%s" % [str(stage.get("title", "")), str(stage.get("subtitle", "")), step_tag]
+	_tut_title_lbl.text = "%s%s" % [str(stage.get("title", "")), step_tag]
 	var goal_txt := str(step_data.get("goal", stage.get("goal", "")))
 	var guide_txt := str(step_data.get("guide", ""))
-	var hint_txt := str(step_data.get("hint", stage.get("hint", "")))
 	var actions: Array = step_data.get("actions", [])
 
 	if _tut_actions_row != null:
@@ -278,18 +278,11 @@ func show_tutorial_hud(stage: Dictionary, step_idx: int = 0, total_steps: int = 
 				arrow.add_theme_color_override("font_color", Color(0.76, 0.90, 0.80))
 				_tut_actions_row.add_child(arrow)
 
-	_tut_goal_lbl.text = "목표: %s" % goal_txt
-	_tut_goal_lbl.visible = actions.is_empty()
+	_tut_goal_lbl.text = goal_txt
+	_tut_goal_lbl.visible = goal_txt != ""
 	if _tut_guide_lbl != null:
 		_tut_guide_lbl.text = guide_txt
-		_tut_guide_lbl.visible = actions.is_empty() and guide_txt != ""
-
-	if not actions.is_empty() and guide_txt != "":
-		_tut_hint_lbl.text = "%s\n힌트: %s" % [guide_txt, hint_txt] if hint_txt != "" else guide_txt
-	else:
-		_tut_hint_lbl.text = "힌트: %s" % hint_txt
-	_tut_hint_lbl.visible = false
-	_tut_hint_btn.text = "힌트 보기"
+		_tut_guide_lbl.visible = guide_txt != ""
 	if _tut_demo_lbl != null:
 		_tut_demo_lbl.visible = false
 	if _tut_error_lbl != null:
@@ -300,6 +293,18 @@ func show_tutorial_hud(stage: Dictionary, step_idx: int = 0, total_steps: int = 
 		var cat := int(stage.get("category", -1))
 		_tut_replay_btn.visible = (cat >= 0 and cat <= 3)
 	_tut_hud.visible = true
+
+
+func show_practice_tip(turn_idx: int) -> void:
+	var tips := [
+		{"goal": "1턴 · 드로우 더미에서 카드를 뽑으세요.", "guide": "유닛·건물·마법 중 필요한 카드를 고른 뒤 손패에서 확인하세요."},
+		{"goal": "2턴 · 손패의 카드를 보드에 배치하세요.", "guide": "유닛과 건물은 내 진영 맨 아래 줄의 빈 칸에 놓습니다."},
+		{"goal": "3턴 · 기물을 이동하거나 공격하세요.", "guide": "기물을 선택해 이동·공격 가능한 칸을 확인하고, 9칸 점령을 노리세요."},
+	]
+	if turn_idx < 0 or turn_idx >= tips.size():
+		hide_tutorial_hud()
+		return
+	show_tutorial_hud({"title": "AI 실전 연습", "category": 5}, turn_idx, 3, tips[turn_idx])
 
 
 func _make_action_chip(step_num: int, act: Dictionary) -> PanelContainer:
@@ -358,6 +363,7 @@ func _make_action_chip(step_num: int, act: Dictionary) -> PanelContainer:
 func hide_tutorial_hud() -> void:
 	if _tut_hud != null:
 		_tut_hud.visible = false
+	set_tutorial_demo_skip_visible(false)
 	hide_tutorial_demo_banner()
 	hide_tutorial_wrong_marker()
 
@@ -430,6 +436,11 @@ func hide_tutorial_wrong_marker() -> void:
 func set_tutorial_replay_visible(visible_flag: bool) -> void:
 	if _tut_replay_btn != null:
 		_tut_replay_btn.visible = visible_flag
+
+
+func set_tutorial_demo_skip_visible(visible_flag: bool) -> void:
+	if _tut_demo_skip_btn != null:
+		_tut_demo_skip_btn.visible = visible_flag
 
 
 func get_tutorial_hud_center_global() -> Vector2:
@@ -597,7 +608,7 @@ func _build_stage7_overlays() -> void:
 	_result_modal.add_child(r_center)
 
 	var r_box := PanelContainer.new()
-	r_box.custom_minimum_size = Vector2(440, 270)
+	r_box.custom_minimum_size = Vector2(520, 380)
 	r_box.add_theme_stylebox_override("panel", g_sb)
 	r_center.add_child(r_box)
 
@@ -877,12 +888,13 @@ func _build_hotseat_overlay() -> void:
 func _build_tutorial_overlays() -> void:
 	# 상단 목표 HUD 배너
 	_tut_hud = PanelContainer.new()
-	_tut_hud.anchor_left = 0.24
-	_tut_hud.anchor_right = 0.76
-	_tut_hud.anchor_top = 0.01
-	_tut_hud.anchor_bottom = 0.01
-	_tut_hud.offset_bottom = 96
+	_tut_hud.anchor_left = 0.01
+	_tut_hud.anchor_right = 0.255
+	_tut_hud.anchor_top = 0.015
+	_tut_hud.anchor_bottom = 0.015
+	_tut_hud.offset_bottom = 166
 	_tut_hud.z_index = 420
+	_tut_hud.mouse_filter = Control.MOUSE_FILTER_PASS
 	_tut_hud.visible = false
 
 	var sb := StyleBoxFlat.new()
@@ -925,13 +937,6 @@ func _build_tutorial_overlays() -> void:
 	_tut_guide_lbl.add_theme_color_override("font_color", Color(0.78, 0.90, 0.84))
 	text_v.add_child(_tut_guide_lbl)
 
-	_tut_hint_lbl = Label.new()
-	_tut_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tut_hint_lbl.visible = false
-	_tut_hint_lbl.add_theme_font_size_override("font_size", 16)
-	_tut_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.48))
-	text_v.add_child(_tut_hint_lbl)
-
 	_tut_demo_lbl = Label.new()
 	_tut_demo_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tut_demo_lbl.visible = false
@@ -950,31 +955,29 @@ func _build_tutorial_overlays() -> void:
 	btn_v.add_theme_constant_override("separation", 4)
 	h.add_child(btn_v)
 
-	_tut_hint_btn = Button.new()
-	_tut_hint_btn.text = "힌트 보기"
-	_tut_hint_btn.custom_minimum_size = Vector2(88, 30)
-	_tut_hint_btn.pressed.connect(func() -> void:
-		_tut_hint_lbl.visible = not _tut_hint_lbl.visible
-		_tut_hint_btn.text = "힌트 숨기기" if _tut_hint_lbl.visible else "힌트 보기"
-	)
-	btn_v.add_child(_tut_hint_btn)
+	_tut_demo_skip_btn = Button.new()
+	_tut_demo_skip_btn.text = "시범 건너뛰기"
+	_tut_demo_skip_btn.custom_minimum_size = Vector2(116, 30)
+	_tut_demo_skip_btn.visible = false
+	_tut_demo_skip_btn.pressed.connect(func() -> void: tutorial_demo_skip_requested.emit())
+	btn_v.add_child(_tut_demo_skip_btn)
 
 	var retry_btn := Button.new()
-	retry_btn.text = "다시 시작"
-	retry_btn.custom_minimum_size = Vector2(88, 28)
+	retry_btn.text = "다시하기"
+	retry_btn.custom_minimum_size = Vector2(88, 30)
 	retry_btn.pressed.connect(func() -> void: tutorial_retry_requested.emit())
 	btn_v.add_child(retry_btn)
 
 	_tut_replay_btn = Button.new()
 	_tut_replay_btn.text = "예시 보기"
-	_tut_replay_btn.custom_minimum_size = Vector2(88, 28)
+	_tut_replay_btn.custom_minimum_size = Vector2(88, 30)
 	_tut_replay_btn.visible = false
 	_tut_replay_btn.pressed.connect(func() -> void: tutorial_replay_requested.emit())
 	btn_v.add_child(_tut_replay_btn)
 
 	var exit_btn := Button.new()
-	exit_btn.text = "나가기"
-	exit_btn.custom_minimum_size = Vector2(88, 28)
+	exit_btn.text = "로비"
+	exit_btn.custom_minimum_size = Vector2(88, 30)
 	exit_btn.pressed.connect(func() -> void: lobby_requested.emit())
 	btn_v.add_child(exit_btn)
 

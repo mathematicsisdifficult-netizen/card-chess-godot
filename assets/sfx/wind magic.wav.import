@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://bey3vk0j0lau"
+path="res://.godot/imported/wind magic.wav-ffe2fbecd7d22afa3827b9afdca347f4.sample"
+
+[deps]
+
+source_file="res://assets/sfx/wind magic.wav"
+dest_files=["res://.godot/imported/wind magic.wav-ffe2fbecd7d22afa3827b9afdca347f4.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

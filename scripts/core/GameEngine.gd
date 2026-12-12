@@ -398,15 +398,9 @@ func get_cell_owner(r: int, c: int) -> int:
 	return u.owner if u != null else 0
 
 
-## 점령칸 집계용 소유자 (소멸성 토큰 제외)
+## 일반 승리용 점령칸 소유자. 모든 토큰을 집계한다.
 func get_capture_cell_owner(r: int, c: int) -> int:
-	var b := get_building_at(r, c)
-	if b != null and not b.is_ephemeral_token():
-		return b.owner
-	var u := get_unit_at(r, c)
-	if u != null and not u.is_ephemeral_token():
-		return u.owner
-	return 0
+	return get_cell_owner(r, c)
 
 
 func get_capture_scores() -> Dictionary:
@@ -420,6 +414,28 @@ func get_capture_scores() -> Dictionary:
 			if o == 1:
 				p1 += 1
 			elif o == 2:
+				p2 += 1
+	return {1: p1, 2: p2}
+
+
+## 계가용 점수. 턴 종료 시 소멸하는 토큰만 제외한다.
+func get_reckoning_scores() -> Dictionary:
+	var p1 := 0
+	var p2 := 0
+	if grid.size() < ROWS:
+		return {1: 0, 2: 0}
+	for r in ROWS:
+		for c in COLS:
+			var b := get_building_at(r, c)
+			var u := get_unit_at(r, c)
+			var owner := 0
+			if b != null and not b.expires_at_turn_end():
+				owner = b.owner
+			elif u != null and not u.expires_at_turn_end():
+				owner = u.owner
+			if owner == 1:
+				p1 += 1
+			elif owner == 2:
 				p2 += 1
 	return {1: p1, 2: p2}
 
@@ -1365,7 +1381,7 @@ func end_turn() -> Array[GameEvent]:
 	_clear_all_action_chances()
 
 	if exhaustion_final_turn:
-		var scores := get_capture_scores()
+		var scores := get_reckoning_scores()
 		is_game_over = true
 		winner = 1 if scores[1] > scores[2] else (2 if scores[2] > scores[1] else -1)
 		events.append(GameEvent.make(GameEvent.Type.GAME_OVER, {
@@ -1374,7 +1390,7 @@ func end_turn() -> Array[GameEvent]:
 		return events
 
 	if forced_reckoning_final_turn:
-		var scores := get_capture_scores()
+		var scores := get_reckoning_scores()
 		is_game_over = true
 		winner = 1 if scores[1] > scores[2] else (2 if scores[2] > scores[1] else -1)
 		events.append(GameEvent.make(GameEvent.Type.GAME_OVER, {

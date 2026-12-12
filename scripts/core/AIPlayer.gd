@@ -13,6 +13,14 @@ const DIFFICULTY_LABEL := {
 
 
 static func run_turn(engine: GameEngine, player: int, difficulty: String = "normal") -> Array[GameEvent]:
+	var events := run_actions(engine, player, difficulty)
+	if not engine.is_game_over and engine.current_player == player:
+		events.append_array(engine.end_turn())
+	return events
+
+
+## 화면에서는 행동 연출을 마친 후에만 턴 종료 효과를 계산한다.
+static func run_actions(engine: GameEngine, player: int, difficulty: String = "normal") -> Array[GameEvent]:
 	var events: Array[GameEvent] = []
 	if engine.is_game_over or engine.current_player != player:
 		return events
@@ -52,10 +60,6 @@ static func run_turn(engine: GameEngine, player: int, difficulty: String = "norm
 			continue
 		events.append_array(step_events)
 		actions_taken += 1
-
-	# 3. 턴 종료
-	if not engine.is_game_over and engine.current_player == player:
-		events.append_array(engine.end_turn())
 
 	return events
 

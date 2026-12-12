@@ -14,6 +14,8 @@ var _battle: BattleScene
 
 var selected_token_id: int = -1
 var _pending_target: Dictionary = {} # { "kind": "active"|"spell2", ... }
+var _destructive_flags := {}
+var _destructive_pending: String = ""
 
 var _drag_mode: DragMode = DragMode.NONE
 var _dragged_card_view: CardView = null
@@ -46,6 +48,7 @@ func on_hand_card_drag_started(card_view: CardView) -> void:
 		return
 	if is_instance_valid(card_view) and card_view.card_data != null and _battle._preview_panel != null:
 		selected_token_id = -1
+		rebuild_active_buttons()
 		_battle._preview_panel.show_card(card_view.card_data, false)
 	var ap := _battle._active_human_player()
 	if _battle.engine.current_player != ap or _battle.engine.phase != GameEngine.Phase.PLAY:
@@ -127,6 +130,7 @@ func on_tile_pressed(cell: Vector2i) -> void:
 			on_token_drag_started(tok)
 	else:
 		selected_token_id = -1
+		rebuild_active_buttons()
 		_battle._preview_panel.clear_preview()
 
 
@@ -192,21 +196,24 @@ func on_token_drag_started(token: BoardToken) -> void:
 	_dragged_token = token
 	_valid_move_cells = _battle.engine.get_valid_moves(token.card_data.id)
 	_valid_attack_cells = _battle.engine.get_valid_attacks(token.card_data.id)
-	var atk_range_cells := _battle.engine.get_attack_range_cells(token.card_data.id)
 
+	# 이동 가능 = 초록 칸, 공격 가능 = 빨강 십자. 한 칸이 둘 다면 초록 위에 빨강 십자를 겹쳐 그린다.
+	var green_cells: Dictionary = {}
 	for pos in _valid_move_cells:
-		var t := _tile(pos)
-		if t != null:
-			t.set_highlight(BoardTile.Highlight.MOVE)
-	for pos in atk_range_cells:
-		var t := _tile(pos)
-		if t != null:
-			t.set_attack_range_preview(true, false)
+		green_cells[pos] = true
+	var attack_cells: Dictionary = {}
 	for pos in _valid_attack_cells:
-		var t := _tile(pos)
-		if t != null:
-			t.set_highlight(BoardTile.Highlight.ATTACK)
-			t.set_role_ring("enemy", 0)
+		attack_cells[pos] = true
+	for pos in green_cells:
+		var move_tile := _tile(pos)
+		if move_tile != null:
+			move_tile.set_target_flags(true, attack_cells.has(pos))
+	for pos in attack_cells:
+		var attack_tile := _tile(pos)
+		if attack_tile != null:
+			if not green_cells.has(pos):
+				attack_tile.set_target_flags(false, true)
+			attack_tile.set_role_ring("enemy", 0)
 		var tok_target := _token_at_cell(pos)
 		if tok_target != null:
 			tok_target.set_target_marker("enemy", 0, "damage", "damage")
@@ -230,6 +237,7 @@ func handle_input(event: InputEvent) -> void:
 		cancel_all()
 		if selected_token_id > 0 or (_battle._preview_panel != null and _battle._preview_panel.visible):
 			selected_token_id = -1
+			rebuild_active_buttons()
 			_battle._preview_panel.clear_preview()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
@@ -239,6 +247,7 @@ func handle_input(event: InputEvent) -> void:
 		cancel_all()
 		if selected_token_id > 0 or (_battle._preview_panel != null and _battle._preview_panel.visible):
 			selected_token_id = -1
+			rebuild_active_buttons()
 			_battle._preview_panel.clear_preview()
 		return
 
@@ -459,7 +468,6 @@ func _clear_target_visuals() -> void:
 			var t := _battle.get_tile(r, c)
 			if t != null:
 				t.set_highlight(BoardTile.Highlight.NONE)
-				t.set_attack_range_preview(false)
 				t.set_role_ring("", 0)
 				t.set_source_marker(false)
 				t.set_hover_emphasis(false)
@@ -481,7 +489,7 @@ func _apply_target_cells(cells: Array, role: String, step: int, effect: String, 
 		var tok := _token_at_cell(pos)
 		if tok != null:
 			var occupant := _battle.engine.get_card_at(pos.x, pos.y)
-			# 소유자가 있는 칸은 아군=초록 / 적=빨강 십자. 빈 칸은 고스트 유지.
+			# 칸 하이라이트: 소환/이동/배치=초록 채우기, 공격=빨강 십자, 회복/버프=기존 초록 십자.
 			var shape := "summon"
 			if occupant != null:
 				shape = "buff" if occupant.owner == actor else "damage"
@@ -654,7 +662,104 @@ func _update_spell_preview_badge(card: CardData, hover_cell: Vector2i, is_valid:
 func rebuild_active_buttons() -> void:
 	if _battle == null:
 		return
-	_battle._restore_or_clear_preview()
+	_clear_active_box()
+	if selected_token_id <= 0:
+		return
+	var found := _battle.engine.find_card_on_board(selected_token_id)
+	if found.is_empty():
+		selected_token_id = -1
+		if _battle._preview_panel != null:
+			_battle._preview_panel.clear_preview()
+		return
+	var card: CardData = found.get("card") as CardData
+	if card == null:
+		selected_token_id = -1
+		if _battle._preview_panel != null:
+			_battle._preview_panel.clear_preview()
+		return
+	var cell := Vector2i(int(found.get("r", -1)), int(found.get("c", -1)))
+	# 읽기 전용 상세창 갱신 (스탯/상태 최신화)
+	_battle._show_card_in_preview(card, cell)
+
+	if _battle._active_box == null:
+		return
+	var made := 0
+	var can_use := _battle._can_player_interact() and _battle.engine.phase == GameEngine.Phase.PLAY and card.owner == _battle._active_human_player()
+	if can_use:
+		for st in build_preview_active_states(card):
+			var aid := str(st.get("id", ""))
+			var title := str(st.get("label", "")).trim_prefix("⚡ ").strip_edges()
+			if aid.is_empty() or title.is_empty():
+				continue
+			if title == "그랩(적 당기기)":
+				title = "그랩"
+			elif title == "직접해체":
+				title = "직접 해체"
+			var cid := int(st.get("card_id", card.id))
+			var steps := int(st.get("steps", 0))
+			var enabled := bool(st.get("enabled", false))
+			var destructive := bool(st.get("destructive", false))
+			_destructive_flags[aid] = destructive
+			var caption := title
+			if not enabled:
+				var reason := str(st.get("reason", "")).trim_prefix("(").trim_suffix(")")
+				if reason == "고기 부족" and not str(st.get("cost_text", "")).is_empty():
+					reason = str(st["cost_text"])
+				caption += "\n" + (reason if not reason.is_empty() else "사용 불가")
+			var bg := Color("#56261d") if destructive else Color("#edb54a")
+			var edge := Color("#d78156") if destructive else Color("#ffdd83")
+			var ink := Color("#ffddbc") if destructive else Color("#301d0c")
+			var btn: Button = _battle._rail_button(caption, bg, edge, ink, 20 if enabled and title.length() <= 10 else 16, 67)
+			btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			btn.set_meta("ability", aid)
+			btn.set_meta("title", title)
+			btn.disabled = not enabled
+			if enabled:
+				btn.pressed.connect(func() -> void: _on_active_box_button_pressed(cid, aid, steps, btn))
+				btn.mouse_entered.connect(func() -> void: on_active_skill_hovered(cid, aid, true))
+				btn.mouse_exited.connect(func() -> void: on_active_skill_hovered(cid, aid, false))
+			else:
+				btn.mouse_default_cursor_shape = Control.CURSOR_ARROW
+			_battle._active_box.add_child(btn)
+			made += 1
+
+	if _battle.engine.get_coexist_mode(cell.x, cell.y) != "":
+		var flip_btn: Button = _battle._rail_button("⇄ 카드 뒤집기", Color("#233d59"), Color("#82bee9"), Color("#e4f5ff"), 18, 60)
+		flip_btn.pressed.connect(func() -> void: _battle._flip_coexist_cell(cell))
+		_battle._active_box.add_child(flip_btn)
+		made += 1
+
+	_battle._active_box.visible = made > 0
+	_battle._action_scroll.scroll_vertical = 0
+	if made >= 3:
+		_battle._active_box.add_theme_constant_override("separation", 6)
+		for child in _battle._active_box.get_children():
+			child.custom_minimum_size.y = 56
+	else:
+		_battle._active_box.add_theme_constant_override("separation", 10)
+	_battle._sync_action_panel()
+
+
+func _clear_active_box() -> void:
+	_destructive_flags.clear()
+	_destructive_pending = ""
+	if _battle == null or _battle._active_box == null:
+		return
+	for ch in _battle._active_box.get_children():
+		# pressed 시그널 방출 중인 버튼을 즉시 free하면 locked 오류가 나므로 분리 후 지연 해제
+		_battle._active_box.remove_child(ch)
+		ch.queue_free()
+	_battle._active_box.visible = false
+	_battle._sync_action_panel()
+
+
+func _on_active_box_button_pressed(cid: int, aid: String, steps: int, btn: Button) -> void:
+	if bool(_destructive_flags.get(aid, false)) and _destructive_pending != aid:
+		_destructive_pending = aid
+		btn.text = "한 번 더 눌러 확인"
+		return
+	_destructive_pending = ""
+	on_active_button_pressed(cid, aid, steps)
 
 
 func build_preview_active_states(card: CardData) -> Array[Dictionary]:
@@ -907,6 +1012,7 @@ func on_active_button_pressed(card_id: int, active_id: String, steps: int) -> vo
 		var evs := _battle.engine.execute_active(card_id, active_id)
 		selected_token_id = -1
 		rebuild_active_buttons()
+		_battle._restore_or_clear_preview()
 		if not evs.is_empty():
 			_battle.event_player.enqueue(evs)
 		return
@@ -938,7 +1044,8 @@ func _begin_pending_target(spec: Dictionary) -> void:
 	_clear_target_visuals()
 	_pending_target = spec
 	var actor := _battle._active_human_player()
-	var step: int = maxi(1, int(spec.get("step", 1)))
+	var step: int = maxi(1, int(spec.get("step", 2 if spec.has("t1") else 1)))
+	_pending_target["step"] = step
 	var steps: int = maxi(1, int(spec.get("steps", 1)))
 
 	# 어댑터가 아직 단계 정의를 주지 않은 레거시 호출은 여기서 보완한다.
@@ -1061,6 +1168,7 @@ func _handle_pending_target_click(cell: Vector2i) -> void:
 					func(chosen: CardData) -> void:
 						selected_token_id = -1
 						rebuild_active_buttons()
+						_battle._restore_or_clear_preview()
 						var evs := _battle.engine.execute_active(cid, aid, cell, Vector2i(-1, -1), chosen.id)
 						if not evs.is_empty():
 							_battle.event_player.enqueue(evs),
@@ -1091,6 +1199,7 @@ func _handle_pending_target_click(cell: Vector2i) -> void:
 			cancel_pending_target()
 			selected_token_id = -1
 			rebuild_active_buttons()
+			_battle._restore_or_clear_preview()
 			var evs := _battle.engine.execute_active(cid, aid, t1, t2)
 			if not evs.is_empty():
 				_battle.event_player.enqueue(evs)

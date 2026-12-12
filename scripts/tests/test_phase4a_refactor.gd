@@ -167,7 +167,11 @@ func _run_tests() -> void:
 		"highlight": BoardTile.Highlight.PLAY_OR_MOVE,
 	})
 	_check(battle._input_ctrl.is_pending_target(), "액티브 버튼 클릭 후 타겟 대기 상태 진입")
+	_check(battle._end_turn_btn.disabled, "대상 선택 도중 턴 종료 버튼 잠금")
 	battle._on_end_turn_pressed()
+	_check(battle._input_ctrl.is_pending_target() and battle.engine.current_player == 1, "잠긴 턴 종료 입력 무시")
+	# 실제 턴 전환 경로에서는 여전히 미완료 타겟을 정리해야 한다.
+	battle._execute_end_turn()
 	_check(not battle._input_ctrl.is_pending_target(), "턴 종료 시 타겟 대기 상태 자동 해제 (다음 턴 드로우 차단 방지)")
 
 	battle.queue_free()

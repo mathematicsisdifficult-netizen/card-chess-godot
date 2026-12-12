@@ -27,7 +27,7 @@ func _check_train_events(events: Array[GameEvent], ctx: String) -> void:
 				_assert(dr == 0 or dc == 0, "%s: diagonal train move (%d,%d)->(%d,%d) axis mismatch" % [ctx, fr, fc, tr, tc])
 				var actual_axis := "horizontal" if dc > dr else "vertical"
 				_assert(payload_axis == actual_axis,
-					"%s: MOVE axis mismatch payload=%s actual=%s (%d,%d)->(%d,%d)" % [ctx, payload_axis, actual_axis, fr, fc, tr, tc])
+					"%s: moved train axis=%s actual=%s (%d,%d)->(%d,%d)" % [ctx, payload_axis, actual_axis, fr, fc, tr, tc])
 		elif ev.type == GameEvent.Type.BUFF and str(ev.payload.get("stat", "")) == "track":
 			var c: CardData = ev.payload.get("card", null)
 			var payload_axis: String = str(ev.payload.get("axis", ""))

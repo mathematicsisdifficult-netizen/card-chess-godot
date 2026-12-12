@@ -328,6 +328,7 @@ func _build_ui() -> void:
 	var tm_script := load("res://scripts/ui/TutorialSelectModal.gd") as GDScript
 	_tutorial_modal = tm_script.new()
 	_tutorial_modal.stage_selected.connect(_on_tutorial_stage_selected)
+	_tutorial_modal.practice_requested.connect(_on_tutorial_practice_requested)
 	add_child(_tutorial_modal)
 
 	# 하단 상태바
@@ -431,6 +432,7 @@ func _refresh_selection_ui() -> void:
 
 func _on_play_pressed() -> void:
 	var sess := _session()
+	sess.tutorial_practice = false
 	if sess.match_mode != "local_2p":
 		sess.match_mode = "ai"
 	get_tree().change_scene_to_file(sess.SCENE_BATTLE)
@@ -439,7 +441,17 @@ func _on_play_pressed() -> void:
 func _on_tutorial_stage_selected(stage_idx: int) -> void:
 	var sess := _session()
 	sess.match_mode = "tutorial"
+	sess.tutorial_practice = false
 	sess.tutorial_stage_idx = stage_idx
+	get_tree().change_scene_to_file(sess.SCENE_BATTLE)
+
+
+func _on_tutorial_practice_requested() -> void:
+	var sess := _session()
+	sess.match_mode = "ai"
+	sess.tutorial_practice = true
+	sess.ai_difficulty = "easy"
+	sess.ai_first_player = "player"
 	get_tree().change_scene_to_file(sess.SCENE_BATTLE)
 
 

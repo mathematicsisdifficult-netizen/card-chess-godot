@@ -10,12 +10,15 @@ extends ColorRect
 signal settings_changed
 signal profile_reset
 
+var _content: VBoxContainer
 var _bgm_slider: HSlider
 var _bgm_val_lbl: Label
 var _sfx_slider: HSlider
 var _sfx_val_lbl: Label
 var _mute_check: CheckButton
 var _fullscreen_check: CheckButton
+var _reduce_flashes_check: CheckButton
+var _mobile_vfx_check: CheckButton
 var _speed_btns := {}
 var _shake_btns := {}
 var _reset_btn: Button
@@ -23,7 +26,7 @@ var _reset_armed: bool = false
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	color = Color(0.03, 0.02, 0.02, 0.76)
 	z_index = 540
 	visible = false
@@ -45,7 +48,7 @@ func open_modal() -> void:
 
 func _build_ui() -> void:
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
 	var panel := PanelContainer.new()
@@ -60,6 +63,7 @@ func _build_ui() -> void:
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
+	_content = vbox
 	vbox.add_theme_constant_override("separation", 14)
 	panel.add_child(vbox)
 
@@ -136,6 +140,27 @@ func _build_ui() -> void:
 	)
 	vbox.add_child(_fullscreen_check)
 
+	_reduce_flashes_check = CheckButton.new()
+	_reduce_flashes_check.text = "화면 플래시 줄이기"
+	_reduce_flashes_check.toggled.connect(func(on: bool) -> void:
+		var ps := _ps()
+		ps.reduce_flashes = on
+		ps.save_settings()
+		settings_changed.emit()
+	)
+	vbox.add_child(_reduce_flashes_check)
+
+	_mobile_vfx_check = CheckButton.new()
+	_mobile_vfx_check.text = "모바일 기기용 효과 줄이기"
+	_mobile_vfx_check.tooltip_text = "파티클과 화면 효과 수를 줄여 발열과 배터리 사용을 낮춥니다."
+	_mobile_vfx_check.toggled.connect(func(on: bool) -> void:
+		var ps := _ps()
+		ps.mobile_vfx = on
+		ps.save_settings()
+		settings_changed.emit()
+	)
+	vbox.add_child(_mobile_vfx_check)
+
 	# 4) 기본 연출 배속
 	var spd_lbl := Label.new()
 	spd_lbl.text = "기본 연출 속도"
@@ -210,6 +235,26 @@ func _build_ui() -> void:
 	bottom_row.add_child(close_btn)
 
 
+# 대전 중에만 환경 설정 아래에 대전 메뉴를 추가한다.
+func add_match_actions(lobby: Callable, new_game: Callable, surrender: Callable) -> Button:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_content.add_child(row)
+	_content.move_child(row, _content.get_child_count() - 3)
+	var actions := [lobby, new_game, surrender]
+	for i in 3:
+		var btn := Button.new()
+		btn.text = ["로비", "새 게임", "항복"][i]
+		btn.custom_minimum_size.y = 44
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.pressed.connect(hide)
+		btn.pressed.connect(actions[i])
+		row.add_child(btn)
+	var surrender_btn := row.get_child(2) as Button
+	surrender_btn.modulate = Color(1.0, 0.62, 0.58)
+	return surrender_btn
+
+
 func _sync_from_store() -> void:
 	var ps := _ps()
 	ps.ensure_loaded()
@@ -219,6 +264,8 @@ func _sync_from_store() -> void:
 	_sfx_val_lbl.text = "%d%%" % int(roundf(ps.sfx_volume * 100.0))
 	_mute_check.set_pressed_no_signal(ps.muted)
 	_fullscreen_check.set_pressed_no_signal(ps.fullscreen)
+	_reduce_flashes_check.set_pressed_no_signal(ps.reduce_flashes)
+	_mobile_vfx_check.set_pressed_no_signal(ps.mobile_vfx)
 	_refresh_speed_buttons()
 	_refresh_shake_buttons()
 

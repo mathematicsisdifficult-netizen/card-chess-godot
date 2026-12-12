@@ -1,13 +1,15 @@
 class_name CardPreviewPanel
 extends PanelContainer
 
-## 좌측 상단 고정 카드 상세창.
-## 1단(고정): 납작한 배너 일러스트 + 카드명/종족 + 행동 기회 바 + 실시간 스탯 바(변동 수치 색상) + 수용 파트너 요약
-## 2~4단(스크롤 격리): [액티브] -> [패시브] -> 현재 적용 상태 -> 키워드 설명 박스
+const EffectText := preload("res://scripts/ui/CardEffectText.gd")
 
-signal active_skill_pressed(card_id: int, active_id: String, steps: int)
-signal active_skill_hovered(card_id: int, active_id: String, is_hovering: bool)
-signal flip_coexist_pressed(cell: Vector2i)
+## 좌측 상단 고정 카드 상세창 (읽기 전용).
+## 1단(고정): 납작한 배너 일러스트 + 카드명/종족 + 실시간 스탯 바(변동 수치 색상) + 수용 파트너 요약
+## 2~4단(스크롤 격리): [액티브] -> [패시브] -> 현재 적용 상태 -> 키워드 설명 박스
+## 액티브/뒤집기 실행 버튼은 BattleScene의 전용 _active_box에서만 제공하며,
+## 이 패널의 [액티브] 영역은 클릭할 수 없는 설명 전용 패널이다.
+## (발동 가능 액티브는 밝은 금색 강조, 발동 불가 액티브는 어두운 회색 alpha 0.45로 구분)
+
 signal close_requested()
 
 const DEFAULT_BG := Color(0.13, 0.10, 0.09, 0.94)
@@ -27,15 +29,11 @@ var _title_ribbon: PanelContainer
 var _name_label: Label
 var _race_type_label: Label
 
-var _action_bar_panel: PanelContainer
-var _action_bar_label: RichTextLabel
 var _stats_panel: PanelContainer
 var _stats_label: RichTextLabel
 
 var _partner_panel: PanelContainer
 var _partner_label: Label
-var _flip_btn: Button
-var _flip_cell: Vector2i = Vector2i(-1, -1)
 
 var _scroll_container: ScrollContainer
 var _scroll_vbox: VBoxContainer
@@ -43,8 +41,6 @@ var _scroll_vbox: VBoxContainer
 var _active_panel: PanelContainer
 var _active_vbox: VBoxContainer
 var _active_label: RichTextLabel
-var _active_extra_box: VBoxContainer
-var _primary_active: Dictionary = {}
 var _passive_panel: PanelContainer
 var _passive_label: RichTextLabel
 var _status_panel: PanelContainer
@@ -55,11 +51,6 @@ var _keyword_label: RichTextLabel
 # 기존 테스트 호환용 별칭 (rules/active/passive 접근)
 var _rules_panel: PanelContainer
 var _rules_label: RichTextLabel
-
-
-
-var _destructive_flags := {}
-var _destructive_pending: String = ""
 
 func _ready() -> void:
 	clip_contents = true
@@ -156,17 +147,6 @@ func _ready() -> void:
 	_race_type_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_vbox.add_child(_race_type_label)
 
-	# [1순위] 행동 기회 바 (스탯 바 바로 위)
-	_action_bar_panel = PanelContainer.new()
-	_action_bar_panel.visible = false
-	_action_bar_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_action_bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_apply_subbox_style(_action_bar_panel, Color(0.20, 0.16, 0.08, 0.98), Color(0.95, 0.78, 0.30, 0.95), 1, 6, 6)
-	_header_box.add_child(_action_bar_panel)
-
-	_action_bar_label = _make_rich_label(20, Color(1.0, 0.96, 0.84))
-	_action_bar_panel.add_child(_action_bar_label)
-
 	# 실시간 스탯 바 (ATK / HP / DEF + 변동 수치)
 	_stats_panel = PanelContainer.new()
 	_stats_panel.visible = false
@@ -178,19 +158,13 @@ func _ready() -> void:
 	_stats_label = _make_rich_label(19, Color(0.95, 0.93, 0.88))
 	_stats_panel.add_child(_stats_label)
 
-	# 공존(수용) 파트너 요약 한 줄 + 카드 뒤집기 버튼
+	# 공존(수용) 파트너 요약 한 줄 (읽기 전용 텍스트만; 뒤집기 실행은 _active_box 담당)
 	_partner_panel = PanelContainer.new()
 	_partner_panel.visible = false
 	_partner_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_partner_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	_partner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_apply_subbox_style(_partner_panel, Color(0.18, 0.14, 0.10, 0.96), Color(0.86, 0.68, 0.34, 0.90), 1, 6, 4)
 	_header_box.add_child(_partner_panel)
-
-	var partner_hbox := HBoxContainer.new()
-	partner_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	partner_hbox.add_theme_constant_override("separation", 6)
-	partner_hbox.mouse_filter = Control.MOUSE_FILTER_PASS
-	_partner_panel.add_child(partner_hbox)
 
 	_partner_label = Label.new()
 	_partner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -198,19 +172,7 @@ func _ready() -> void:
 	_partner_label.add_theme_font_size_override("font_size", 16)
 	_partner_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.64))
 	_partner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	partner_hbox.add_child(_partner_label)
-
-	_flip_btn = Button.new()
-	_flip_btn.text = "⇄ 카드 뒤집기"
-	_flip_btn.visible = false
-	_flip_btn.custom_minimum_size = Vector2(108, 30)
-	_flip_btn.add_theme_font_size_override("font_size", 14)
-	_flip_btn.modulate = Color(0.66, 0.92, 1.18)
-	_flip_btn.pressed.connect(func() -> void:
-		if _flip_cell != Vector2i(-1, -1):
-			flip_coexist_pressed.emit(_flip_cell)
-	)
-	partner_hbox.add_child(_flip_btn)
+	_partner_panel.add_child(_partner_label)
 
 	# 2~4단: 하단 스크롤 영역 (가로 스크롤 비활성화, 세로 스크롤 자동)
 	_scroll_container = ScrollContainer.new()
@@ -230,33 +192,24 @@ func _ready() -> void:
 	_scroll_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scroll_container.add_child(_scroll_vbox)
 
-	# [2순위] [액티브] 섹션 (금색/주황색 태그, 전장 아군 기물 선택 시 원스톱 클릭 실행 버튼)
+	# [2순위] [액티브] 섹션 (금색/주황색 태그, 읽기 전용 설명 패널 - 클릭/호버 실행 없음)
 	_active_panel = PanelContainer.new()
 	_active_panel.visible = false
 	_active_panel.clip_contents = true
 	_active_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_active_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_active_panel.gui_input.connect(_on_active_panel_gui_input)
-	_active_panel.mouse_entered.connect(_on_active_panel_mouse_entered)
-	_active_panel.mouse_exited.connect(_on_active_panel_mouse_exited)
+	_active_panel.mouse_default_cursor_shape = Control.CURSOR_ARROW
 	_apply_subbox_style(_active_panel, Color(0.18, 0.13, 0.08, 0.96), Color(0.92, 0.66, 0.22, 0.90), 1, 6, 6)
 	_scroll_vbox.add_child(_active_panel)
 
 	_active_vbox = VBoxContainer.new()
 	_active_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_active_vbox.add_theme_constant_override("separation", 4)
-	_active_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
+	_active_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_active_panel.add_child(_active_vbox)
 
 	_active_label = _make_rich_label(18, Color(0.97, 0.93, 0.84))
 	_active_vbox.add_child(_active_label)
-
-	_active_extra_box = VBoxContainer.new()
-	_active_extra_box.visible = false
-	_active_extra_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_active_extra_box.add_theme_constant_override("separation", 4)
-	_active_extra_box.mouse_filter = Control.MOUSE_FILTER_PASS
-	_active_vbox.add_child(_active_extra_box)
 
 	# [3순위] [패시브] 섹션 (하늘색/파란색 태그)
 	_passive_panel = PanelContainer.new()
@@ -334,6 +287,7 @@ func show_card(
 	_apply_subbox_style(_title_ribbon, ribbon_col, border_col, 1, 6, 5)
 
 	# 배너 일러스트 (기존 art_path 유지)
+	_banner_panel.custom_minimum_size.y = 144 if size.y >= 600 else 72
 	var tex := CardView.load_card_texture(card.art_path)
 	if tex != null:
 		_art_banner.texture = tex
@@ -357,22 +311,6 @@ func show_card(
 		type_text += " · 영웅"
 	_race_type_label.text = type_text
 
-	# [1순위] 행동 기회 바 (1줄 가로 배지화)
-	if is_on_board and card.category != CardData.Category.MAGIC:
-		_action_bar_panel.visible = true
-		var mv_active := card.move_chances > 0 and can_move_now
-		var atk_active := card.attack_chances > 0 and can_attack_now
-		var mv_col := "#4ade80" if mv_active else "#6b7280"
-		var atk_col := "#f87171" if atk_active else "#6b7280"
-		var mv_badge := "[🟢 이동 가능]" if mv_active else "[이동 불가]"
-		var atk_badge := "[🔴 공격 가능]" if atk_active else "[공격 불가]"
-		_action_bar_label.text = "[center][b][color=%s]%s[/color]   [color=%s]%s[/color][/b][/center]" % [
-			mv_col, mv_badge, atk_col, atk_badge
-		]
-	else:
-		_action_bar_panel.visible = false
-		_action_bar_label.text = ""
-
 	# 실시간 스탯 바 (변동 수치 색상 표기: 버프=연두, 너프=붉은색)
 	if card.category != CardData.Category.MAGIC:
 		_stats_panel.visible = true
@@ -386,23 +324,29 @@ func show_card(
 		_stats_panel.visible = false
 		_stats_label.text = ""
 
-	# 공존(수용) 파트너 요약 한 줄 + 카드 뒤집기 버튼
+	# 공존(수용) 파트너 요약 한 줄 (텍스트만 표시; 뒤집기 버튼은 _active_box)
 	if partner_card != null and coexist_mode != "":
 		_partner_panel.visible = true
 		_partner_label.text = "※ 수용 중: %s (HP %d)" % [partner_card.name, partner_card.hp]
-		_flip_cell = coexist_cell
-		_flip_btn.visible = is_on_board and coexist_cell != Vector2i(-1, -1)
 	else:
 		_partner_panel.visible = false
 		_partner_label.text = ""
-		_flip_cell = Vector2i(-1, -1)
-		_flip_btn.visible = false
 
 	# 2~3순위: [액티브] 우선, [패시브] 그 아래
-	var detail_rules := card.rules_text if not card.rules_text.is_empty() else card.effect_text
-	var parsed := _parse_rules_sections(detail_rules)
-	var active_bb := _build_active_bbcode(parsed["condition"], parsed["active_lines"])
-	var passive_bb := _build_passive_bbcode(parsed["passive_lines"])
+	var entry: Dictionary = EffectText.CARDS.get(card.card_id, {})
+	var active_bb := ""
+	var passive_bb := ""
+	if entry.is_empty():
+		var parsed := _parse_rules_sections(card.rules_text if not card.rules_text.is_empty() else card.effect_text)
+		active_bb = _build_active_bbcode(parsed["condition"], parsed["active_lines"])
+		passive_bb = _build_passive_bbcode(parsed["passive_lines"])
+	else:
+		if entry.has("active"):
+			var cost := "[color=#ffda84][b]%s[/b][/color]" % entry.cost
+			var effect := EffectText.highlight(entry.active)
+			active_bb = effect + " · " + cost if entry.active == "그랩" else cost + "\n" + effect
+		if entry.has("passive"):
+			passive_bb = EffectText.highlight(entry.passive)
 
 	_apply_active_interaction(is_on_board, active_bb, active_states)
 
@@ -421,7 +365,7 @@ func show_card(
 	var status_lines := _collect_active_status_lines(card, is_on_board, runtime_keywords, current_turn)
 	if is_on_board and not status_lines.is_empty():
 		_status_panel.visible = true
-		_status_label.text = "[color=#c084fc][b][현재 적용 상태][/b][/color]\n" + "\n".join(status_lines)
+		_status_label.text = "\n".join(status_lines)
 	else:
 		_status_panel.visible = false
 		_status_label.text = ""
@@ -429,11 +373,17 @@ func show_card(
 	# 키워드 설명 박스 (본문 + 현재 적용 상태 포함 키워드 자동 추출)
 	var status_kws := _collect_status_keywords(runtime_keywords, status_lines)
 	var extracted := CardDatabase.extract_card_keywords(card, status_kws)
+	if extracted.has("그랩"):
+		extracted.erase("그랩")
+		extracted.push_front("그랩")
 	var kw_lines: Array[String] = []
 	for kw in extracted:
-		var desc := CardDatabase.get_keyword_description(kw)
+		var term := kw
+		if kw == "해체" and (card.meta.get("direct_dismantle_aura", false) or runtime_keywords.has("해체")):
+			term = "직접해체"
+		var desc: String = EffectText.DESCRIPTIONS.get(term, CardDatabase.get_keyword_description(kw))
 		if not desc.is_empty():
-			kw_lines.append("• [b]%s[/b]: %s" % [kw, desc])
+			kw_lines.append("• [b]%s[/b]: %s" % [term, desc])
 	if not kw_lines.is_empty():
 		_keyword_panel.visible = true
 		_keyword_label.text = "\n".join(kw_lines)
@@ -448,21 +398,16 @@ func clear_preview() -> void:
 	_empty_hint.visible = true
 	_header_box.visible = false
 	_scroll_container.visible = false
-	_action_bar_panel.visible = false
-	_action_bar_label.text = ""
 	_stats_panel.visible = false
 	_stats_label.text = ""
 	_partner_panel.visible = false
 	_partner_label.text = ""
-	_flip_cell = Vector2i(-1, -1)
-	_flip_btn.visible = false
-	_primary_active = {}
 	_active_panel.visible = false
 	_active_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
 	_active_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_active_panel.mouse_default_cursor_shape = Control.CURSOR_ARROW
 	_active_label.text = ""
-	_clear_active_extra_buttons()
+	_active_label.modulate = Color(1.0, 1.0, 1.0, 1.0)
 	_passive_panel.visible = false
 	_passive_label.text = ""
 	_status_panel.visible = false
@@ -471,129 +416,48 @@ func clear_preview() -> void:
 	_keyword_label.text = ""
 
 
-func _clear_active_extra_buttons() -> void:
-	for ch in _active_extra_box.get_children():
-		ch.queue_free()
-	_destructive_flags.clear()
-	_destructive_pending = ""
-	_active_extra_box.visible = false
-
-
 func _apply_active_interaction(is_on_board: bool, active_bb: String, active_states: Array[Dictionary]) -> void:
-	_primary_active = {}
-	_clear_active_extra_buttons()
-
+	# 읽기 전용: 버튼/클릭/호버 실행을 만들지 않는다. 실행 버튼은 BattleScene _active_box 담당.
+	# 발동 가능 액티브(주 액티브 기준)는 밝은 금색 강조, 발동 불가면 어두운 회색(alpha 0.45)으로만 구분한다.
 	var primary: Dictionary = {}
-	var extras: Array[Dictionary] = []
 	for st in active_states:
 		if bool(st.get("is_primary", false)) and primary.is_empty():
 			primary = st
-		else:
-			extras.append(st)
+			break
+	if primary.is_empty() and not active_states.is_empty():
+		for st in active_states:
+			if bool(st.get("enabled", false)):
+				primary = st
+				break
 
-	var has_text := not active_bb.is_empty()
-	var has_extras := not extras.is_empty()
-	if not has_text and not has_extras:
+	_active_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_active_panel.mouse_default_cursor_shape = Control.CURSOR_ARROW
+	_active_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
+
+	if active_bb.is_empty():
 		_active_panel.visible = false
-		_active_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
-		_active_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_active_panel.mouse_default_cursor_shape = Control.CURSOR_ARROW
+		_active_label.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		_active_label.text = ""
 		return
 
 	_active_panel.visible = true
-	_active_label.visible = has_text
+	_active_label.visible = true
 
-	if is_on_board and not primary.is_empty() and has_text:
+	if is_on_board and not primary.is_empty():
 		if bool(primary.get("enabled", false)):
-			_primary_active = primary
-			_active_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
 			_active_label.modulate = Color(1.0, 1.0, 1.0, 1.0)
 			_apply_subbox_style(_active_panel, Color(0.28, 0.20, 0.08, 0.98), Color(1.0, 0.84, 0.24, 1.0), 2, 6, 6)
-			_active_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-			_active_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			_active_label.text = active_bb
 		else:
-			# Primary가 불가여도 패널 전체를 회색으로 만들지 않는다.
-			# extras 버튼은 각자의 enabled 상태로 표시되어야 하므로 라벨만 흐린다.
-			_active_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			_active_label.modulate = Color(0.70, 0.70, 0.74, 0.55)
+			# 패널 전체를 어둡게 만들지 않고 설명 라벨만 회색(alpha 0.45)으로 흐린다.
+			_active_label.modulate = Color(0.70, 0.70, 0.74, 0.45)
 			_apply_subbox_style(_active_panel, Color(0.14, 0.13, 0.12, 0.90), Color(0.45, 0.44, 0.42, 0.65), 1, 6, 6)
-			_active_panel.mouse_filter = Control.MOUSE_FILTER_PASS
-			_active_panel.mouse_default_cursor_shape = Control.CURSOR_ARROW
 			var reason := str(primary.get("reason", ""))
 			_active_label.text = active_bb + (" [color=#fca5a5]%s[/color]" % reason if not reason.is_empty() else "")
 	else:
-		_active_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		_active_label.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		_apply_subbox_style(_active_panel, Color(0.18, 0.13, 0.08, 0.96), Color(0.92, 0.66, 0.22, 0.90), 1, 6, 6)
-		_active_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_active_panel.mouse_default_cursor_shape = Control.CURSOR_ARROW
 		_active_label.text = active_bb
-
-	if has_extras:
-		_active_extra_box.visible = true
-		for ex in extras:
-			var cid := int(ex.get("card_id", 0))
-			var aid := str(ex.get("id", ""))
-			var steps := int(ex.get("steps", 0))
-			var lbl := str(ex.get("label", aid))
-			var enabled := bool(ex.get("enabled", false))
-			var reason := str(ex.get("reason", ""))
-			var cost := str(ex.get("cost_text", ""))
-			var btn := Button.new()
-			btn.text = lbl if enabled else ("%s %s" % [lbl, reason] + (" · %s" % cost if not cost.is_empty() else ""))
-			btn.disabled = not enabled
-			_destructive_flags[aid] = bool(ex.get("destructive", false))
-			btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			btn.custom_minimum_size = Vector2(0, 34)
-			btn.add_theme_font_size_override("font_size", 15)
-			btn.modulate = Color(1.15, 0.95, 0.45, 1.0) if enabled else Color(0.70, 0.70, 0.74, 0.45)
-			if enabled:
-				btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				btn.pressed.connect(func() -> void: _on_active_button_pressed(cid, aid, steps, btn))
-				# 모든 액티브 호버에서 대상 칸 하이라이트 (기존은 태양 펄스만)
-				btn.mouse_entered.connect(func() -> void: active_skill_hovered.emit(cid, aid, true))
-				btn.mouse_exited.connect(func() -> void: active_skill_hovered.emit(cid, aid, false))
-			_active_extra_box.add_child(btn)
-
-
-func _on_active_button_pressed(cid: int, aid: String, steps: int, btn: Button) -> void:
-	if bool(_destructive_flags.get(aid, false)) and _destructive_pending != aid:
-		_destructive_pending = aid
-		btn.text = "한 번 더 클릭 (파괴)"
-		return
-	_destructive_pending = ""
-	active_skill_pressed.emit(cid, aid, steps)
-
-
-func _on_active_panel_gui_input(event: InputEvent) -> void:
-	if _primary_active.is_empty():
-		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var cid := int(_primary_active.get("card_id", 0))
-		var aid := str(_primary_active.get("id", ""))
-		var steps := int(_primary_active.get("steps", 0))
-		if cid > 0 and aid != "":
-			active_skill_pressed.emit(cid, aid, steps)
-			_active_panel.accept_event()
-
-
-func _on_active_panel_mouse_entered() -> void:
-	if not _primary_active.is_empty():
-		var cid := int(_primary_active.get("card_id", 0))
-		var aid := str(_primary_active.get("id", ""))
-		if aid == "priest_sun_pulse":
-			active_skill_hovered.emit(cid, aid, true)
-
-
-func _on_active_panel_mouse_exited() -> void:
-	if not _primary_active.is_empty():
-		var cid := int(_primary_active.get("card_id", 0))
-		var aid := str(_primary_active.get("id", ""))
-		if aid == "priest_sun_pulse":
-			active_skill_hovered.emit(cid, aid, false)
-
 
 func _make_rich_label(font_size: int, font_color: Color) -> RichTextLabel:
 	var rtl := RichTextLabel.new()
@@ -746,7 +610,8 @@ func _collect_active_status_lines(
 	if card.track_atk_aura > 0:
 		lines.append("• 급유기지 오라 ATK +%d" % card.track_atk_aura)
 	if card.maintenance_def_bonus > 0:
-		lines.append("• 정비기지 오라 방어기회 +%d" % card.maintenance_def_bonus)
+		var stat := "방어력" if card.card_id == "dwarf_runaway_train" else "방어기회"
+		lines.append("• 정비기지 오라 %s +%d" % [stat, card.maintenance_def_bonus])
 	if card.satiety_atk > 0 or card.satiety_hp > 0:
 		lines.append("• 포만감 (ATK +%d / HP +%d)" % [card.satiety_atk, card.satiety_hp])
 
@@ -771,7 +636,13 @@ func _collect_active_status_lines(
 		lines.append("• 기동 +%d 부여됨" % mom_bonus)
 
 	for kw in runtime_keywords:
-		if not kw.is_empty():
+		if kw == "해체":
+			if not card.meta.get("direct_dismantle_aura", false):
+				lines.append("• 직접해체 부여")
+		elif kw == "방어기회" and card.card_id == "dwarf_runaway_train":
+			if card.maintenance_def_bonus == 0:
+				lines.append("• 오라: 방어력 부여")
+		elif not kw.is_empty():
 			lines.append("• 오라: %s 부여" % kw)
 
 	return lines

@@ -421,11 +421,11 @@ static func extract_card_keywords(card: CardData, extra_keywords: Array[String] 
 	if int(card.meta.get("momentum", 0)) > 0 or int(card.meta.get("momentum_bonus", 0)) > 0 or card.temp_atk > 0:
 		runtime_kws.append("기동")
 	if card.defense > 0 or card.maintenance_def_bonus > 0:
-		runtime_kws.append("방어기회")
+		runtime_kws.append("방어력" if card.card_id == "dwarf_runaway_train" else "방어기회")
 	if bool(card.meta.get("nonstop_ram", false)):
 		runtime_kws.append("논스톱")
 	if card.satiety_atk > 0 or card.satiety_hp > 0:
 		runtime_kws.append("포만감")
 	for ex in extra_keywords:
-		runtime_kws.append(str(ex))
+		runtime_kws.append("방어력" if card.card_id == "dwarf_runaway_train" and ex == "방어기회" else str(ex))
 	return extract_keywords_from_texts(texts, runtime_kws)

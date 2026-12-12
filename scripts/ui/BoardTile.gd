@@ -3,17 +3,18 @@ extends Panel
 
 ## 4x4 전장 보드의 개별 타일.
 ## 용도별 하이라이트를 _draw()로 직접 그린다(이모지/외부 에셋 없음, 상시 redraw 없음).
-## 색뿐 아니라 형태(도트/고스트/조준선/십자/링/빗금)도 달라 720p에서도 구분된다.
+## 이동·소환·배치 가능 칸은 초록 채우기, 공격 가능 칸은 토큰 damage와 같은 빨강 십자로 표시한다.
+## 회복/버프 십자·역할 링·출처 마커·호버 강조는 유지한다.
 
 enum Highlight {
 	NONE,
-	MOVE,       # 이동: 도트 3개
-	SUMMON,     # 소환/배치: 고스트 실루엣
-	ATTACK,     # 공격/피해: 빨간 조준선
-	HEAL_BUFF,  # 회복/버프: 초록 십자 + 잎
+	MOVE,       # 이동 가능: 칸 전체 초록 채우기
+	SUMMON,     # 소환/배치 가능: 칸 전체 초록 채우기
+	ATTACK,     # 공격 가능: 토큰 damage 십자와 동일한 빨강 십자
+	HEAL_BUFF,  # 회복/버프: 초록 십자 (기존 표시 유지)
 	ALLY_RING,  # 아군 대상: 파랑 링
 	ENEMY_RING, # 적 대상: 빨강 링
-	RANGE_ONLY, # 사거리만: 얇은 대각 빗금
+	RANGE_ONLY, # 사거리 전용: 표시 제거, 값만 호환 유지
 	PLAY_OR_MOVE = 1, # 레거시 호환 별칭. 신규 코드에서는 사용하지 않는다.
 }
 
@@ -24,13 +25,14 @@ var grid_pos: Vector2i = Vector2i.ZERO
 var owner_id: int = 0
 var zone_race: String = ""
 var highlight: Highlight = Highlight.NONE
+## 소환/이동/배치 가능 칸은 초록 채우기, 공격 가능 칸은 빨강 십자로 별도 플래그를 둔다.
+## 두 플래그가 동시에 켜지면(한 칸이 이동·공격 모두 가능) 초록 바탕 위에 빨강 십자가 그려진다.
+var _placeable_green: bool = false
+var _attack_cross: bool = false
 
 var _pattern_draw: Control
 var _coord_label: Label
 var _highlight_draw: Control
-var _range_draw: Control
-var _show_attack_range: bool = false
-var _range_is_preview_only: bool = false
 var _coord_visible: bool = true
 var _role_ring: String = "" # "", "ally", "enemy"
 var _role_step: int = 0
@@ -73,12 +75,6 @@ func _ready() -> void:
 	_highlight_draw.draw.connect(_draw_highlights)
 	add_child(_highlight_draw)
 
-	_range_draw = Control.new()
-	_range_draw.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_range_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_range_draw.draw.connect(_draw_attack_range)
-	add_child(_range_draw)
-
 	_apply_style()
 	mouse_entered.connect(func() -> void: tile_hovered.emit(grid_pos, true))
 	mouse_exited.connect(func() -> void: tile_hovered.emit(grid_pos, false))
@@ -113,9 +109,25 @@ func set_zone_race(p_race: String) -> void:
 
 
 func set_highlight(h: Highlight) -> void:
-	if highlight == h:
+	var want_green: bool = h in [Highlight.MOVE, Highlight.SUMMON, Highlight.PLAY_OR_MOVE]
+	var want_red: bool = h == Highlight.ATTACK
+	if highlight == h and _placeable_green == want_green and _attack_cross == want_red:
 		return
 	highlight = h
+	_placeable_green = want_green
+	_attack_cross = want_red
+	if _highlight_draw != null:
+		_highlight_draw.queue_redraw()
+
+
+## 이동/소환/배치(초록)와 공격(빨강 십자)을 한 칸에 동시에 적용한다.
+func set_target_flags(placeable: bool, attackable: bool) -> void:
+	var h: Highlight = Highlight.ATTACK if attackable else (Highlight.MOVE if placeable else Highlight.NONE)
+	if highlight == h and _placeable_green == placeable and _attack_cross == attackable:
+		return
+	highlight = h
+	_placeable_green = placeable
+	_attack_cross = attackable
 	if _highlight_draw != null:
 		_highlight_draw.queue_redraw()
 
@@ -145,39 +157,32 @@ func set_hover_emphasis(active: bool) -> void:
 		_highlight_draw.queue_redraw()
 
 
-func set_attack_range_preview(show: bool, is_preview_only: bool = false) -> void:
-	if _show_attack_range == show and _range_is_preview_only == is_preview_only:
-		return
-	_show_attack_range = show
-	_range_is_preview_only = is_preview_only
-	if _range_draw != null:
-		_range_draw.queue_redraw()
-
-
-func _draw_attack_range() -> void:
-	if not _show_attack_range or highlight == Highlight.ATTACK:
-		return
-	var w := _range_draw.size.x
-	var h := _range_draw.size.y
-	if w < 20.0 or h < 20.0:
-		return
-	var col := Color(1.0, 0.70, 0.26, 0.62) if _range_is_preview_only else Color(1.0, 0.36, 0.30, 0.72)
-	var m := 8.0
-	var inner := Rect2(m, m, w - m * 2.0, h - m * 2.0)
-	# 사거리 전용 표시: 얇은 대각 빗금. 이동 도트·공격 십자와 형태가 겹치지 않는다.
-	var gap := 11.0
-	var x := inner.position.x - inner.size.y
-	while x < inner.end.x:
-		var a := Vector2(maxf(x, inner.position.x), inner.position.y)
-		var b := Vector2(minf(x + inner.size.y, inner.end.x), inner.end.y)
-		if (b - a).length() > 2.0:
-			_range_draw.draw_line(a, b, col, 1.0)
-		x += gap
-
-
 func _draw_ring(d: Control, c: Vector2, radius: float, col: Color, width: float) -> void:
 	d.draw_arc(c, radius, 0.0, TAU, 28, Color(col.r, col.g, col.b, col.a * 0.35), width + 3.0)
 	d.draw_arc(c, radius, 0.0, TAU, 28, col, width)
+
+
+## BoardToken.TargetRingMarker의 "damage"와 동일한 형식(링 + 4방향 십자 + 중앙 점)을 타일에 그린다.
+func _draw_damage_cross(d: Control, c: Vector2, s: float) -> void:
+	var red := Color(1.0, 0.30, 0.26, 0.98)
+	var dark := Color(0.10, 0.02, 0.02, 0.92)
+	d.draw_arc(c, 36.0 * s, 0.0, TAU, 32, Color(red.r, red.g, red.b, 0.30), 9.0 * s)
+	d.draw_arc(c, 36.0 * s, 0.0, TAU, 32, red, 4.0 * s)
+	for seg in [
+		[Vector2(-31, 0), Vector2(-12, 0)], [Vector2(12, 0), Vector2(31, 0)],
+		[Vector2(0, -32), Vector2(0, -13)], [Vector2(0, 13), Vector2(0, 32)],
+	]:
+		var off_a: Vector2 = seg[0]
+		var off_b: Vector2 = seg[1]
+		var a := c + off_a * s
+		var b := c + off_b * s
+		d.draw_line(a, b, dark, 6.0 * s)
+		d.draw_line(a, b, red, 3.4 * s)
+	var r := 21.0 * s
+	d.draw_arc(c, r, 0.0, TAU, 24, dark, 6.0 * s)
+	d.draw_arc(c, r, 0.0, TAU, 24, red, 2.8 * s)
+	d.draw_circle(c + Vector2(0, 1) * s, 4.2 * s, dark)
+	d.draw_circle(c, 3.4 * s, red)
 
 
 func _draw_number_badge(d: Control, pos: Vector2, num: int, col: Color) -> void:
@@ -205,30 +210,17 @@ func _draw_highlights() -> void:
 	var c := Vector2(w * 0.5, h * 0.5)
 	var radius := minf(w, h) * 0.29
 
+	# 소환/이동/배치 가능 = 칸 전체 초록 채우기. 공격 가능 = 토큰 damage 십자와 동일한 빨강 십자.
+	# 두 플래그가 동시에 켜지면 초록 채우기 위에 빨강 십자가 덧그려진다.
+	if _placeable_green:
+		var green_fill := StyleBoxFlat.new()
+		green_fill.bg_color = Color(0.22, 0.92, 0.44, 0.30)
+		green_fill.set_corner_radius_all(8)
+		d.draw_style_box(green_fill, Rect2(2, 2, w - 4.0, h - 4.0))
+	if _attack_cross:
+		_draw_damage_cross(d, c, minf(w, h) / 92.0)
+
 	match highlight:
-		Highlight.MOVE:
-			var dot := Color(0.26, 0.86, 0.94, 0.96)
-			for dx in [-15.0, 0.0, 15.0]:
-				d.draw_circle(c + Vector2(dx, 0), 4.6, Color(0.02, 0.09, 0.12, 0.85))
-				d.draw_circle(c + Vector2(dx, 0), 3.4, dot)
-				d.draw_circle(c + Vector2(dx - 1.0, -1.0), 1.1, Color(0.86, 1.0, 1.0, 0.95))
-		Highlight.SUMMON:
-			var ghost := Color(0.78, 0.68, 1.0, 0.96)
-			d.draw_arc(c + Vector2(0, -4), 10.0, PI, TAU, 18, ghost, 3.0)
-			d.draw_line(c + Vector2(-10, -4), c + Vector2(-10, 9), ghost, 3.0)
-			d.draw_line(c + Vector2(10, -4), c + Vector2(10, 9), ghost, 3.0)
-			for i in 3:
-				d.draw_arc(Vector2(c.x - 5.0 + float(i) * 10.0, c.y + 9.0), 5.0, 0.0, PI, 8, ghost, 2.4)
-			d.draw_circle(c + Vector2(-3.4, -5), 1.7, Color(0.09, 0.05, 0.18, 0.96))
-			d.draw_circle(c + Vector2(3.4, -5), 1.7, Color(0.09, 0.05, 0.18, 0.96))
-		Highlight.ATTACK:
-			var red := Color(1.0, 0.30, 0.26, 0.98)
-			_draw_ring(d, c, radius, red, 2.8)
-			d.draw_line(c + Vector2(-radius - 9, 0), c + Vector2(-radius + 5, 0), red, 2.6)
-			d.draw_line(c + Vector2(radius - 5, 0), c + Vector2(radius + 9, 0), red, 2.6)
-			d.draw_line(c + Vector2(0, -radius - 9), c + Vector2(0, -radius + 5), red, 2.6)
-			d.draw_line(c + Vector2(0, radius - 5), c + Vector2(0, radius + 9), red, 2.6)
-			d.draw_circle(c, 2.6, red)
 		Highlight.HEAL_BUFF:
 			# 아군 지정 = 초록 조준선. 적 조준선과 같은 두께/형태, 색만 다르다.
 			var green := Color(0.36, 0.96, 0.54, 0.97)
@@ -249,10 +241,6 @@ func _draw_highlights() -> void:
 			_draw_ring(d, c, radius, Color(0.32, 0.70, 1.0, 0.98), 4.0)
 		Highlight.ENEMY_RING:
 			_draw_ring(d, c, radius, Color(1.0, 0.36, 0.32, 0.98), 4.0)
-		Highlight.RANGE_ONLY:
-			var hatch := Color(1.0, 0.52, 0.32, 0.55)
-			for x in [-18.0, -8.0, 2.0, 12.0, 22.0]:
-				d.draw_line(c + Vector2(x, -14), c + Vector2(x + 14, 14), hatch, 1.2)
 		_:
 			pass
 
@@ -279,7 +267,7 @@ func _draw_highlights() -> void:
 			Vector2(w - m - seg, h - m), Vector2(w - m, h - m), Vector2(w - m, h - m - seg),
 		]), gold, 3.0)
 
-	if _hover_emphasis and highlight != Highlight.NONE:
+	if _hover_emphasis and (highlight != Highlight.NONE or _placeable_green or _attack_cross):
 		d.draw_rect(Rect2(4, 4, w - 8, h - 8), Color(1.0, 0.98, 0.82, 0.72), false, 2.5)
 
 

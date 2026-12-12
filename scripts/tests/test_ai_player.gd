@@ -18,7 +18,7 @@ func _initialize() -> void:
 	_test_clone_state_isolation()
 	_test_ai_takes_immediate_win()
 	_test_ai_difficulties_and_full_match()
-	_test_ai_uses_race_actives_generically()
+	_test_ai_values_meat_capture_cell_over_dismantle_buff()
 	_test_first_player_selection_and_turn_order()
 
 	print("AIPlayer Test Summary: %d passed, %d failed" % [passed, failed])
@@ -99,8 +99,8 @@ func _test_ai_difficulties_and_full_match() -> void:
 		_assert(eng.is_game_over, "AI vs AI (%s vs %s) finishes cleanly within 80 turns (ended at %d)" % [m[0], m[1], safety_turns])
 
 
-func _test_ai_uses_race_actives_generically() -> void:
-	# 고기 제물이 있는 푸줏간이 있을 때 AI가 범용 액티브(해체)를 선택해 아군을 강화하는지 검증
+func _test_ai_values_meat_capture_cell_over_dismantle_buff() -> void:
+	# 포획 칸 점수에 포함되는 고기는, 현재 보드 평가상 해체 버프보다 보존 가치가 높은지 검증
 	var eng := GameEngine.new()
 	eng.start_new_game("slaughter_orc", "treelord_elf")
 	eng.phase = GameEngine.Phase.PLAY
@@ -118,8 +118,8 @@ func _test_ai_uses_race_actives_generically() -> void:
 	var ai := load("res://scripts/core/AIPlayer.gd") as GDScript
 	ai.run_turn(eng, 1, "hard")
 	var buffed: CardData = eng.get_unit_at(3, 1)
-	_assert(buffed != null and buffed.atk > 3, "Hard AI generically uses race dismantle active to buff ally")
-	_assert(eng.get_building_at(2, 1) == null, "Race dismantle active consumes the meat tribute")
+	_assert(buffed != null and buffed.atk == 3, "Hard AI preserves ally stats when dismantling would lose a capture cell")
+	_assert(eng.get_building_at(2, 1) == meat, "Hard AI preserves the meat capture cell over the dismantle buff")
 
 
 func _test_first_player_selection_and_turn_order() -> void:

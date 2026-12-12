@@ -5,13 +5,10 @@ extends Control
 ## ① 아군 유닛 ▶ ② 적 유닛(같은 열) 형태를 _draw()로 그린다(이모지/외부 에셋 없음).
 ## 상태가 바뀔 때만 queue_redraw 한다.
 
-signal cancel_requested()
-
 var _steps: Array = []
 var _current: int = 0
 var _completed: Array = []
 var _panel_sb: StyleBoxFlat
-var _cancel_btn: Button
 
 
 func _init() -> void:
@@ -27,21 +24,6 @@ func _ready() -> void:
 	_panel_sb.set_corner_radius_all(8)
 	_panel_sb.set_content_margin_all(4)
 
-	_cancel_btn = Button.new()
-	_cancel_btn.text = "[취소]"
-	_cancel_btn.anchor_left = 1.0
-	_cancel_btn.anchor_right = 1.0
-	_cancel_btn.anchor_top = 0.0
-	_cancel_btn.anchor_bottom = 0.0
-	_cancel_btn.offset_left = -78.0
-	_cancel_btn.offset_right = -6.0
-	_cancel_btn.offset_top = 7.0
-	_cancel_btn.offset_bottom = 35.0
-	_cancel_btn.add_theme_font_size_override("font_size", 11)
-	_cancel_btn.pressed.connect(func() -> void: cancel_requested.emit())
-	_cancel_btn.visible = false
-	add_child(_cancel_btn)
-
 
 func update_steps(steps: Array, current: int, completed: Array) -> void:
 	_steps = []
@@ -49,8 +31,6 @@ func update_steps(steps: Array, current: int, completed: Array) -> void:
 		_steps.append(s.duplicate())
 	_current = current
 	_completed = completed.duplicate()
-	if _cancel_btn != null:
-		_cancel_btn.visible = not _steps.is_empty()
 	queue_redraw()
 
 
@@ -69,7 +49,7 @@ func _draw() -> void:
 	if n == 0:
 		return
 
-	var right_pad := 86.0
+	var right_pad := 0.0
 	var chip_gap := 18.0
 	var chip_w: float = maxf(40.0, (w - right_pad - 16.0 - chip_gap * float(n - 1)) / float(n))
 	var chip_h := h - 12.0
@@ -115,7 +95,7 @@ func _draw() -> void:
 		if font != null:
 			var label: String = str(_steps[i].get("label", ""))
 			var max_w: float = chip_w - 28.0 - 18.0
-			var fs := 11
+			var fs := 15
 			while label.length() > 1 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > max_w:
 				label = label.substr(0, label.length() - 1)
 			var tc := Color(1.0, 0.94, 0.76) if is_current else Color(0.78, 0.78, 0.74)

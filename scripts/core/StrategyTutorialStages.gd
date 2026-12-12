@@ -23,14 +23,14 @@ const STAGES: Array[Dictionary] = [
 		"p1_race": "slaughter_orc",
 		"p2_race": "treelord_elf",
 		"goal": "보드의 즉각적인 위협(상대 1행 진입·프로모션 위협)을 먼저 파악하고 대응 행동을 실행하세요.",
-		"hint": "적 '숲의 사제'가 내 1행 바로 앞(2,2)에 있어 다음 턴 프로모션 또는 점령 위협이 됩니다. '쌍날 전사'로 공격하거나 '내장 손질'/'그랩' 등 합리적인 대응을 선택하세요.",
+		"hint": "전방의 부상한 숲의 사제를 쌍날 전사로 공격해 위협을 줄이거나, 다른 위협 대응 수를 찾아보세요.",
 		"summary": "판세 읽기의 핵심은 당장의 점령·프로모션·피해 위협을 먼저 확인하고, 내 행동이 상대의 다음 턴 선택지를 어떻게 줄이는지 따지는 것입니다.",
 		"steps": [
 			{
 				"title": "위협 파악 및 대응",
 				"goal": "보드 위협을 확인하고 대응 행동(공격·마법·배치·이동 중 하나)을 선택하세요.",
-				"guide": "상대 '숲의 사제(0/2)'가 (2,2)에 있고, 적 '엔트(3/3)'가 (1,0)에 있습니다. 내 손패에는 '내장 손질'과 '늑대 기수'가 있습니다. 즉각적인 위협을 줄이는 수를 골라보세요.",
-				"hint": "(3,2) '쌍날 전사'를 (2,2)로 전진·공격하거나, 손패 '내장 손질'로 부상 적을 제거하거나, '늑대 기수'를 배치해 방어선을 세울 수 있습니다.",
+				"guide": "전방의 숲의 사제는 부상해 있고, 후방에도 숲의 사제가 있습니다. 손패의 내장 손질과 늑대 기수도 살펴 즉각적인 위협을 줄여보세요.",
+				"hint": "부상한 숲의 사제를 쌍날 전사로 공격하거나 내장 손질로 마무리하고, 늑대 기수를 배치해 다른 위협을 막으세요.",
 				"focus_cells": [Vector2i(2, 2), Vector2i(3, 2), Vector2i(1, 0)],
 			},
 		],
@@ -126,14 +126,14 @@ const STAGES: Array[Dictionary] = [
 		"p1_race": "slaughter_orc",
 		"p2_race": "treelord_elf",
 		"goal": "엘프의 '숲의 사제'·'나무(묘목)' 전개를 '그랩', 이동 공격, 또는 마법으로 방해하세요.",
-		"hint": "'갈고리 투척자'의 그랩으로 후방 사제를 끌어오거나, '늑대 기수'의 기동(+2)으로 전진·공격하거나, '내장 손질'로 부상 사제를 정리할 수 있습니다.",
+		"hint": "갈고리 투척자의 그랩이나 늑대 기수의 기동으로 사제를 견제하고, 부상한 사제는 내장 손질로 제거할 수 있습니다.",
 		"summary": "엘프는 나무가 3단계 고목(3/3)까지 자라거나 사원에 사제를 수용하면 장기전에서 강해집니다. 오크는 그랩과 기동(+2)으로 엘프 유닛을 고립시키거나 성장을 끊는 대응을 고려할 수 있습니다.",
 		"steps": [
 			{
 				"title": "엘프 전개 견제",
 				"goal": "엘프 진영에 대한 대응 행동(그랩·이동·공격·마법 중 하나)을 실행하세요.",
-				"guide": "엘프의 '숲의 사제'가 (0,2)에서 안전하게 씨앗을 심으려 하고, (1,1)에는 2단계 묘목이 자라고 있습니다. 어떤 위협을 먼저 끊을지 선택해보세요.",
-				"hint": "(3,2) '갈고리 투척자'로 (0,2) 사제를 그랩하거나, (2,1) '쌍날 전사'로 앞칸을 압박하거나, 손패 '내장 손질'을 사용하세요.",
+				"guide": "후방의 숲의 사제와 전개 중인 묘목 중 어떤 위협을 먼저 끊을지 선택해보세요.",
+				"hint": "갈고리 투척자로 숲의 사제를 끌어오거나, 쌍날 전사로 전진 압박하거나, 내장 손질을 사용하세요.",
 				"focus_cells": [Vector2i(0, 2), Vector2i(1, 1), Vector2i(3, 2)],
 			},
 		],
@@ -148,15 +148,15 @@ const STAGES: Array[Dictionary] = [
 		"prereq": "권장 선행: 4.1.1 오크 운영법 (복습: 3.1 속도와 노선)",
 		"p1_race": "slaughter_orc",
 		"p2_race": "rail_dwarf",
-		"goal": "세로 노선으로 돌진하는 적 '철거 열차(철거+3)'의 푸줏간 파괴 위협에 대응하세요.",
-		"hint": "손패의 '덫'을 열차 앞칸 (2,1)에 깔아 진입을 막거나, '갈고리 투척자'의 그랩으로 열차를 다른 칸으로 끌어당기거나, '내장 손질'로 부상 열차를 파괴하세요.",
-		"summary": "드워프 열차는 DEF 3으로 단단하고 노선 방향으로 빠르게 접근해 건물을 철거합니다. 오크는 덫으로 노선 경로를 막거나 그랩·마법(내장 손질)으로 대응할 수 있습니다.",
+		"goal": "세로 노선으로 돌진하는 적 철거 열차의 철거 위협에서 늑대 푸줏간을 지키세요.",
+		"hint": "열차의 진입 경로에 덫을 놓거나, 갈고리 투척자로 열차를 끌어내거나, 내장 손질로 부상한 열차를 파괴하세요.",
+		"summary": "철거 열차는 방어력 1, 철거 3, 속력 1로 노선 방향을 빠르게 압박합니다. 오크는 덫으로 경로를 막거나 그랩·마법으로 대응할 수 있습니다.",
 		"steps": [
 			{
 				"title": "드워프 열차 노선 견제",
-				"goal": "(1,1) 적 '철거 열차'가 (3,1) 아군 '늑대 푸줏간'을 부수지 못하도록 대응하세요.",
-				"guide": "적 '철거 열차(HP 2/3, DEF 3)'가 세로 노선으로 아군 푸줏간을 노리고 있습니다. 높은 DEF 때문에 정면 전투보다 덫·그랩·마법이 효과적일 수 있습니다.",
-				"hint": "손패 '덫'을 (2,1)에 소환하거나, '내장 손질'을 (1,1)에 쓰거나, '갈고리 투척자' 그랩을 사용하세요.",
+				"goal": "적 철거 열차가 아군 늑대 푸줏간을 파괴하지 못하도록 대응하세요.",
+				"guide": "적 철거 열차는 체력이 2/3이고 방어력 1, 철거 3입니다. 정면 전투보다 덫·그랩·마법으로 위협을 끊을 수 있습니다.",
+				"hint": "열차 경로에 덫을 놓거나, 내장 손질 또는 갈고리 투척자의 그랩으로 열차를 저지하세요.",
 				"focus_cells": [Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 1)],
 			},
 		],
@@ -183,7 +183,7 @@ const STAGES: Array[Dictionary] = [
 				"title": "엘프 운영 선택",
 				"goal": "수용 보호, 씨앗 심기, 또는 녹지화 시전 중 한 가지 운영을 실행하세요.",
 				"guide": "사제는 HP가 낮아 단독 노출 시 취약하지만, 사원에 수용되면 건물이 대신 맞아주며 액티브를 계속 쓸 수 있습니다.",
-				"hint": "(3,2) '숲의 사제'를 (3,1) 사원으로 수용하거나, (2,0) 사제로 씨앗 심기, 또는 손패 '녹지화'를 2행에 시전하세요.",
+				"hint": "숲의 사제를 사원에 수용하거나, 다른 사제로 씨앗을 심거나, 녹지화를 시전하세요.",
 				"focus_cells": [Vector2i(3, 1), Vector2i(3, 2), Vector2i(2, 0)],
 			},
 		],
@@ -228,8 +228,8 @@ const STAGES: Array[Dictionary] = [
 			{
 				"title": "오크 도살 압박 대응",
 				"goal": "적 '쌍날 전사'의 도살 각을 견제하는 대응(천둥·귀환 부여·수용·태양 펄스 중 하나)을 실행하세요.",
-				"guide": "(1,2) 적 '쌍날 전사'가 앞칸 아군을 노리고 있습니다. 직접 전투 대신 마법 피해나 귀환 부여, 수용을 비교해 선택하세요.",
-				"hint": "손패 '천둥'을 (1,2) 적에게 쓰거나, (3,1) '숲의 사원'으로 (1,2) 적에게 '귀환 부여'를 하거나, 사제를 사원에 수용하세요.",
+				"guide": "적 쌍날 전사가 아군을 위협합니다. 직접 전투 대신 마법 피해, 귀환 부여, 수용을 비교해 선택하세요.",
+				"hint": "천둥이나 숲의 사원 귀환 부여로 적을 견제하거나, 숲의 사제를 사원에 수용하세요.",
 				"focus_cells": [Vector2i(1, 2), Vector2i(3, 1), Vector2i(3, 2)],
 			},
 		],
@@ -240,19 +240,19 @@ const STAGES: Array[Dictionary] = [
 		"code": "4.2.4",
 		"topic": "상대별 대응",
 		"title": "4.2.4 엘프로 드워프 상대하기",
-		"subtitle": "고방어(DEF 3) 열차와 철거 위협 대응",
+		"subtitle": "열차의 철거 위협 대응",
 		"prereq": "권장 선행: 4.2.1 엘프 운영법 (복습: 3.1 열차 / 0.8 피해 계산)",
 		"p1_race": "treelord_elf",
 		"p2_race": "rail_dwarf",
-		"goal": "DEF 3의 적 '철거 열차'가 아군 건물을 부수기 전에 마법 피해('천둥'·'태양 펄스') 또는 '정령 희생'으로 대응하세요.",
-		"hint": "'천둥' 마법이나 '태양의 사제'의 공격/태양 펄스는 DEF를 무시하는 마법 피해입니다. 또는 '바람 정령'의 '정령 희생'으로 열차를 이동 불가로 묶을 수 있습니다.",
-		"summary": "드워프 열차는 DEF 3으로 일반 물리 공격에 강하지만, 엘프 마법사의 효과 피해와 '천둥' 마법은 방어력을 무시합니다. 또한 건물이 철거되면 수용 유닛도 함께 파괴되므로 수용 타이밍에 주의해야 합니다.",
+		"goal": "적 철거 열차가 아군 건물을 파괴하기 전에 마법 피해 또는 정령 희생으로 대응하세요.",
+		"hint": "천둥과 태양 펄스는 방어력을 무시해 피해를 줍니다. 바람 정령의 정령 희생은 열차를 이동 불가로 만듭니다.",
+		"summary": "철거 열차는 방어력 1입니다. 엘프 마법사의 효과 피해와 천둥은 방어력을 무시하며, 건물이 파괴되면 수용 유닛도 함께 파괴될 수 있습니다.",
 		"steps": [
 			{
 				"title": "드워프 열차 대응",
-				"goal": "(1,1) 적 '철거 열차'에 대한 대응(천둥 시전, 정령 희생, 태양의 사제 마법 공격/펄스 중 하나)을 실행하세요.",
-				"guide": "적 '철거 열차(1/3/3)'가 (3,1) '숲의 사원'을 노리고 있습니다. 열차의 DEF 3을 우회하는 효과 피해나 이동 불가를 활용해보세요.",
-				"hint": "손패 '천둥'을 (1,1) 열차에 쓰거나, (2,0) '바람 정령'으로 '정령 희생'을 하거나, (2,2) '태양의 사제'로 공격/펄스를 사용하세요.",
+				"goal": "철거 열차에 천둥, 정령 희생, 태양의 사제 능력 중 하나로 대응하세요.",
+				"guide": "적 철거 열차가 숲의 사원을 노립니다. 열차의 방어력을 우회하는 효과 피해나 이동 불가를 활용해보세요.",
+				"hint": "천둥을 열차에 사용하거나, 바람 정령의 정령 희생 또는 태양의 사제 능력을 활용하세요.",
 				"focus_cells": [Vector2i(1, 1), Vector2i(2, 0), Vector2i(2, 2)],
 			},
 		],
@@ -279,7 +279,7 @@ const STAGES: Array[Dictionary] = [
 				"title": "드워프 운영 선택",
 				"goal": "열차 이동/공격, 기지 액티브(잔해 소모), 또는 마법('철거'/'가속') 중 한 가지 운영을 실행하세요.",
 				"guide": "필드에 아군 '잔해'와 '장갑 열차', '정비기지', '철거 열차'가 있습니다. 즉시 적 건물을 부술지, 내 열차를 강화할지 선택하세요.",
-				"hint": "(3,1) '철거 열차'를 이동/선로전환하거나, (3,0) '정비기지'로 잔해를 소모하거나, 손패 마법을 사용하세요.",
+				"hint": "철거 열차를 이동하거나 선로를 전환하고, 정비기지로 잔해를 쓰거나, 마법을 사용하세요.",
 				"focus_cells": [Vector2i(3, 0), Vector2i(3, 1), Vector2i(1, 1)],
 			},
 		],
@@ -324,8 +324,8 @@ const STAGES: Array[Dictionary] = [
 			{
 				"title": "오크 푸줏간/교전 대응",
 				"goal": "적 '늑대 푸줏간'이나 오크 유닛에 대한 대응 행동을 실행하세요.",
-				"guide": "상대 (0,2)에 '늑대 푸줏간', (1,2)에 '고기'가 있어 다음 턴 해체 버프가 예상됩니다. 푸줏간/고기를 끊을지, 전선을 밀지 선택하세요.",
-				"hint": "손패 '철거' 마법을 (0,2) '늑대 푸줏간'에 쓰거나, (2,2) '철거 열차'로 앞칸 고기/건물을 공격하세요.",
+				"guide": "상대 늑대 푸줏간 옆에 고기가 있어 다음 턴 해체 버프가 예상됩니다. 푸줏간이나 고기를 제거할지, 전선을 밀지 선택하세요.",
+				"hint": "철거 마법으로 늑대 푸줏간을 파괴하거나, 철거 열차로 고기나 건물을 공격하세요.",
 				"focus_cells": [Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2)],
 			},
 		],
@@ -346,9 +346,9 @@ const STAGES: Array[Dictionary] = [
 		"steps": [
 			{
 				"title": "엘프 사원/나무 대응",
-				"goal": "엘프의 수용 사원 (0,1) 또는 성장 나무 (1,1)에 대한 대응 행동을 실행하세요.",
-				"guide": "(0,1) '숲의 사원' 안에 '숲의 사제'가 수용되어 있습니다. 건물을 파괴하면 내부 유닛까지 한꺼번에 제거할 수 있습니다.",
-				"hint": "손패 '철거' 마법을 (0,1) '숲의 사원'에 사용하거나, (2,1) '철거 열차'로 (1,1) 나무를 파괴하세요.",
+				"goal": "엘프의 수용된 숲의 사원이나 성장 중인 나무를 파괴하거나 피해를 주세요.",
+				"guide": "숲의 사원에는 숲의 사제가 수용되어 있어 건물을 파괴하면 내부 유닛도 함께 제거됩니다.",
+				"hint": "철거 마법으로 숲의 사원을 파괴하거나, 철거 열차로 나무를 공격하세요.",
 				"focus_cells": [Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1)],
 			},
 		],
@@ -492,16 +492,218 @@ static func setup_stage(engine: GameEngine, sid: String, db: GDScript, events: A
 
 static func check_step_completed(engine: GameEngine, sid: String, step_idx: int) -> bool:
 	match sid:
+		"tut_4_0_1_board_reading":
+			return _threat_removed_or_weakened(engine, "elf_forest_priest", Vector2i(2, 2), 2)
+
+		"tut_4_3_4_dwarf_vs_elf":
+			return _target_damaged_or_missing(engine, 2, "elf_forest_temple", Vector2i(0, 1)) or _tree_damaged_or_missing(engine, 2, Vector2i(1, 1))
+
+		"tut_4_1_1_orc_macro":
+			return _has_card(engine, 1, "orc_wolf_butcher") or _has_token(engine, 1, "meat") or _enemy_hp_below(engine, "elf_forest_priest", 2)
+
+		"tut_4_1_2_orc_opening":
+			return _has_card(engine, 1, "orc_double_blade") or _has_card(engine, 1, "orc_orc_butcher") or _was_card_used(engine, 1, "orc_trap")
+
+		"tut_4_1_3_orc_vs_elf":
+			return _threat_removed_or_weakened(engine, "elf_forest_priest", Vector2i(0, 2), 2) or _tree_damaged_or_missing(engine, 2, Vector2i(1, 1))
+
+		"tut_4_1_4_orc_vs_dwarf":
+			return _target_weakened_or_missing(engine, 2, "dwarf_demolition_train", Vector2i(1, 1), 2) or _is_card_immobilized(engine, "dwarf_demolition_train") or _has_card_at(engine, 1, "orc_trap", Vector2i(2, 1))
+
+		"tut_4_2_1_elf_macro":
+			return _is_coexisting_at(engine, 3, 1) or _has_token(engine, 1, "tree") or _is_enemy_damaged(engine, "orc_double_blade")
+
+		"tut_4_2_2_elf_opening":
+			return _has_card(engine, 1, "elf_forest_priest") or _has_card(engine, 1, "elf_forest_temple") or _has_token(engine, 1, "tree") or _was_card_used(engine, 1, "elf_greening")
+
+		"tut_4_2_3_elf_vs_orc":
+			return _target_damaged_or_missing(engine, 2, "orc_double_blade", Vector2i(1, 2)) or _has_return_at(engine, Vector2i(1, 2)) or _has_thunder_dot(engine, 2, "orc_double_blade") or not _has_card_at(engine, 1, "elf_forest_priest", Vector2i(3, 2))
+
+		"tut_4_2_4_elf_vs_dwarf":
+			return _target_damaged_or_missing(engine, 2, "dwarf_demolition_train", Vector2i(1, 1)) or _is_card_immobilized(engine, "dwarf_demolition_train")
+
+		"tut_4_3_1_dwarf_macro":
+			return _target_damaged_or_missing(engine, 2, "orc_wolf_butcher", Vector2i(1, 1)) or _train_stats_changed(engine) or _train_switched_track(engine) or not _has_token(engine, 1, "debris")
+
+		"tut_4_3_3_dwarf_vs_orc":
+			return _target_damaged_or_missing(engine, 2, "orc_wolf_butcher", Vector2i(0, 2)) or _meat_missing_or_damaged(engine, Vector2i(1, 2))
+
 		"tut_4_0_2_card_priority":
 			if step_idx == 0:
 				return engine.phase == GameEngine.Phase.PLAY and engine.hands[1].size() >= 4
-			return engine.action_taken_this_turn
+			return engine.action_taken_this_turn and engine.hands[1].size() <= 3
 
-		"tut_4_1_2_orc_opening", "tut_4_2_2_elf_opening", "tut_4_3_2_dwarf_opening":
-			return engine.action_taken_this_turn
+		"tut_4_3_2_dwarf_opening":
+			return _has_card(engine, 1, "dwarf_demolition_train") or _has_card(engine, 1, "dwarf_depot")
 
 		_:
-			return engine.action_taken_this_turn
+			return false
+
+
+static func _has_card(engine: GameEngine, owner: int, card_id: String) -> bool:
+	for r in range(GameEngine.ROWS):
+		for c in range(GameEngine.COLS):
+			for card in engine.get_cards_at(r, c):
+				if card.owner == owner and card.card_id == card_id:
+					return true
+	return false
+
+
+static func _target_damaged_or_missing(engine: GameEngine, owner: int, card_id: String, pos: Vector2i) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == owner and card.card_id == card_id:
+			return card.hp < card.max_hp
+	return true
+
+
+static func _tree_damaged_or_missing(engine: GameEngine, owner: int, pos: Vector2i) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == owner and card.is_tree():
+			return card.hp < card.max_hp
+	return true
+
+
+static func _meat_missing_or_damaged(engine: GameEngine, pos: Vector2i) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == 2 and card.is_meat():
+			return card.hp < card.max_hp
+	return true
+
+
+static func _threat_removed_damaged_or_neutralized(engine: GameEngine, card_id: String, pos: Vector2i) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == 2 and card.card_id == card_id:
+			return card.hp < card.max_hp or card.immobile_until_turn >= engine.turn_number
+	return true
+
+
+static func _threat_removed_or_weakened(engine: GameEngine, card_id: String, pos: Vector2i, hp_threshold: int) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == 2 and card.card_id == card_id:
+			return card.hp < hp_threshold or card.immobile_until_turn >= engine.turn_number
+	return true
+
+
+static func _target_weakened_or_missing(engine: GameEngine, owner: int, card_id: String, pos: Vector2i, hp_threshold: int) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == owner and card.card_id == card_id:
+			return card.hp < hp_threshold
+	return true
+
+
+static func _enemy_hp_below(engine: GameEngine, card_id: String, hp_threshold: int) -> bool:
+	for r in range(GameEngine.ROWS):
+		for c in range(GameEngine.COLS):
+			for card in engine.get_cards_at(r, c):
+				if card.owner == 2 and card.card_id == card_id and card.hp < hp_threshold:
+					return true
+	return false
+
+
+static func _was_card_used(engine: GameEngine, owner: int, card_id: String) -> bool:
+	for card in engine.graveyard.get(owner, []):
+		if card.card_id == card_id:
+			return true
+	return false
+
+
+static func _train_switched_track(engine: GameEngine) -> bool:
+	for r in range(GameEngine.ROWS):
+		for c in range(GameEngine.COLS):
+			for card in engine.get_cards_at(r, c):
+				if card.owner == 1 and card.is_train() and card.track_axis != "vertical":
+					return true
+	return false
+
+
+static func _has_token(engine: GameEngine, owner: int, token_kind: String) -> bool:
+	for r in range(GameEngine.ROWS):
+		for c in range(GameEngine.COLS):
+			for card in engine.get_cards_at(r, c):
+				if card.owner != owner:
+					continue
+				if token_kind == "meat" and card.is_meat():
+					return true
+				if token_kind == "tree" and card.is_tree():
+					return true
+				if token_kind == "debris" and card.is_debris():
+					return true
+	return false
+
+
+static func _tree_missing_at(engine: GameEngine, pos: Vector2i) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == 2 and card.is_tree():
+			return false
+	return true
+
+
+static func _has_card_at(engine: GameEngine, owner: int, card_id: String, pos: Vector2i) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == owner and card.card_id == card_id:
+			return true
+	return false
+
+
+static func _enemy_missing(engine: GameEngine, card_id: String, pos: Vector2i) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == 2 and card.card_id == card_id:
+			return false
+	return true
+
+
+static func _enemy_missing_or_damaged(engine: GameEngine, card_id: String, pos: Vector2i) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == 2 and card.card_id == card_id:
+			return card.hp < card.max_hp
+	return true
+
+
+static func _is_enemy_damaged(engine: GameEngine, card_id: String) -> bool:
+	for r in range(GameEngine.ROWS):
+		for c in range(GameEngine.COLS):
+			for card in engine.get_cards_at(r, c):
+				if card.owner == 2 and card.card_id == card_id and card.hp < card.max_hp:
+					return true
+	return false
+
+
+static func _is_coexisting_at(engine: GameEngine, r: int, c: int) -> bool:
+	return engine.is_cell_coexisting(r, c)
+
+
+static func _has_return_at(engine: GameEngine, pos: Vector2i) -> bool:
+	for card in engine.get_cards_at(pos.x, pos.y):
+		if card.owner == 2 and bool(card.meta.get("return_for_owner", false)):
+			return true
+	return false
+
+
+static func _has_thunder_dot(engine: GameEngine, owner: int, card_id: String) -> bool:
+	for r in range(GameEngine.ROWS):
+		for c in range(GameEngine.COLS):
+			for card in engine.get_cards_at(r, c):
+				if card.owner == owner and card.card_id == card_id and int(card.meta.get("thunder_dot_turns", 0)) > 0:
+					return true
+	return false
+
+
+static func _is_card_immobilized(engine: GameEngine, card_id: String) -> bool:
+	for r in range(GameEngine.ROWS):
+		for c in range(GameEngine.COLS):
+			for card in engine.get_cards_at(r, c):
+				if card.owner == 2 and card.card_id == card_id and card.immobile_until_turn >= engine.turn_number:
+					return true
+	return false
+
+
+static func _train_stats_changed(engine: GameEngine) -> bool:
+	for r in range(GameEngine.ROWS):
+		for c in range(GameEngine.COLS):
+			for card in engine.get_cards_at(r, c):
+				if card.owner == 1 and card.card_id == "dwarf_armored_train" and card.defense > card.innate_defense:
+					return true
+	return false
 
 
 static func _alloc_card(engine: GameEngine, db: GDScript, card_id: String, owner_id: int) -> CardData:

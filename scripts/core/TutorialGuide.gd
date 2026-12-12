@@ -189,6 +189,10 @@ static func action_matches(engine: GameEngine, stage_idx: int, step_idx: int, cu
 	var kind := str(action.get("kind", ""))
 	if kind != str(exp.get("kind", "")):
 		return false
+	# The introductory placement teaches the legal row, not one arbitrary column.
+	if stage_idx == 0 and step_idx == 0 and kind == "play":
+		var to_pos := _to_vec2i(action.get("to", Vector2i(-1, -1)))
+		return str(action.get("card_id", "")) == "orc_double_blade" and to_pos.x == 3
 
 	match kind:
 		"draw":
@@ -265,11 +269,21 @@ static func action_matches(engine: GameEngine, stage_idx: int, step_idx: int, cu
 			return false
 
 
-static func wrong_message(stage_idx: int, step_idx: int, cursor: int) -> String:
+static func wrong_message(stage_idx: int, step_idx: int, cursor: int, action: Dictionary = {}, rule_message: String = "") -> String:
+	if rule_message.strip_edges() != "":
+		return rule_message
 	var sol := get_solution(stage_idx, step_idx)
 	if cursor < 0 or cursor >= sol.size():
 		return "예시를 다시 보여드릴게요. 순서대로 따라 해보세요."
 	var exp: Dictionary = sol[cursor]
+	var attempted_kind := str(action.get("kind", ""))
+	if attempted_kind == "play":
+		var to_pos := _to_vec2i(action.get("to", Vector2i(-1, -1)))
+		var expected_pos := _to_vec2i(exp.get("to", Vector2i(-1, -1)))
+		if expected_pos.x == GameEngine.ROWS - 1 and to_pos.x != expected_pos.x:
+			return "유닛과 건물은 내 진영 맨 아래 줄에만 놓을 수 있어요."
+	if attempted_kind == "active" and str(action.get("reason", "")).contains("행동력"):
+		return "행동력이 부족합니다. 먼저 필요한 행동력을 확보하세요."
 	match str(exp.get("kind", "")):
 		"draw":
 			return "먼저 우측 '유닛' 더미에서 카드를 1장 뽑아야 합니다."

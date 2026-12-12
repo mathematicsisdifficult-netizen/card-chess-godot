@@ -5,6 +5,7 @@ extends ColorRect
 ## - 선행 튜토리얼은 추천 안내만 표시하고 진입을 막지 않는다.
 
 signal stage_selected(stage_idx: int)
+signal practice_requested
 
 var _selected_category: int = 0
 var _cat_buttons: Array[Button] = []
@@ -138,6 +139,10 @@ func _refresh_list() -> void:
 			total_cleared += 1
 
 	var cat_stages: Array[Dictionary] = ts.get_stages_in_category(_selected_category)
+	if _selected_category == 2:
+		_add_practice_stage()
+		_progress_lbl.text = "쉬운 AI와 실제 규칙으로 대전합니다. 첫 3턴 동안 핵심 팁을 제공합니다."
+		return
 	var cat_cleared := 0
 	for st in cat_stages:
 		var sid: String = str(st["id"])
@@ -203,3 +208,40 @@ func _refresh_list() -> void:
 	_progress_lbl.text = "전체 진행도: %d / %d 완료   |   현재 카테고리: %d / %d 완료" % [
 		total_cleared, total_count, cat_cleared, cat_stages.size()
 	]
+
+
+func _add_practice_stage() -> void:
+	var card := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.19, 0.15, 0.95)
+	sb.border_color = Color(0.40, 0.88, 0.52, 0.9)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(16)
+	card.add_theme_stylebox_override("panel", sb)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(info)
+	var title := Label.new()
+	title.text = "첫 번째 AI 연습 대전"
+	title.add_theme_font_size_override("font_size", 17)
+	title.add_theme_color_override("font_color", Color(0.56, 0.96, 0.64))
+	info.add_child(title)
+	var desc := Label.new()
+	desc.text = "종족을 선택해 쉬운 AI와 대전하세요. 첫 3턴은 드로우, 배치, 이동·공격 팁을 보여주고 이후 자유롭게 플레이합니다."
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_font_size_override("font_size", 13)
+	desc.add_theme_color_override("font_color", Color(0.88, 0.86, 0.80))
+	info.add_child(desc)
+	var start_btn := Button.new()
+	start_btn.text = "대전 시작"
+	start_btn.custom_minimum_size = Vector2(112, 44)
+	start_btn.pressed.connect(func() -> void:
+		visible = false
+		practice_requested.emit()
+	)
+	row.add_child(start_btn)
+	_stage_list_vbox.add_child(card)

@@ -338,8 +338,8 @@ func _test_guest_perspective_board_flip() -> void:
 	_check(guest_bs._tiles[3][0].zone_race == "treelord_elf", "Guest bottom row displays P2 own race theme")
 	_check(guest_bs._tiles[0][0].zone_race == "slaughter_orc", "Guest top row displays P1 opponent race theme")
 	# 점수 HUD도 나(P2) / 상대(P1) 기준 표시
-	_check(guest_bs._p1_score_label.text.begins_with("P2 (나)"), "Guest score HUD top slot shows P2 (나)")
-	_check(guest_bs._p2_score_label.text.begins_with("P1 (상대)"), "Guest score HUD bottom slot shows P1 (상대)")
+	_check(guest_bs._p1_score_label.text.begins_with("나 "), "Guest score HUD top slot shows local player score")
+	_check(guest_bs._p2_score_label.text.begins_with("상대 "), "Guest score HUD bottom slot shows opponent score")
 
 	# 게스트 화면 아래쪽 타일(_tiles[3][3])의 글로벌 좌표로 히트테스트 시 논리 (0,0) 반환 검증
 	var bottom_right_pos: Vector2 = guest_bs._tiles[3][3].get_center_global()

@@ -34,11 +34,17 @@ enum Type {
 
 var type: Type
 var payload: Dictionary = {}
+# payload의 원본 참조는 유지하고, 연출에는 해당 이벤트 발생 직후의 수치를 사용한다.
+var display_card: CardData
 
 
 func _init(p_type: Type, p_payload: Dictionary = {}) -> void:
 	type = p_type
 	payload = p_payload
+	if type in [Type.SUMMON, Type.MOVE, Type.ATTACK, Type.DAMAGE, Type.HEAL, Type.BUFF, Type.GROW, Type.PROMOTE]:
+		var card := payload.get("attacker" if type == Type.ATTACK else "card") as CardData
+		if card != null:
+			display_card = card.clone_runtime()
 
 
 static func make(p_type: Type, p_payload: Dictionary = {}) -> GameEvent:

@@ -234,6 +234,11 @@ func is_ephemeral_token() -> bool:
 	return is_meat() or bool(meta.get("is_ephemeral_token", false)) or bool(meta.get("ephemeral", false))
 
 
+## 턴 종료 정리 단계에서 만료되는 토큰 여부
+func expires_at_turn_end() -> bool:
+	return is_meat() or bool(meta.get("expires_at_turn_end", false))
+
+
 func is_debris() -> bool:
 	return bool(meta.get("is_debris", false))
 

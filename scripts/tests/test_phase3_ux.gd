@@ -8,6 +8,7 @@ extends SceneTree
 
 var passed := 0
 var failed := 0
+var practice_requested_seen := false
 
 
 func _assert(cond: bool, msg: String) -> void:
@@ -28,6 +29,7 @@ func _initialize() -> void:
 	_test_retry_and_multistep_chaining()
 	_test_strategy_tutorials()
 	_test_ui_scripts_load()
+	await _test_practice_entry()
 	await _test_board_token_art_after_placement()
 
 	print("Phase 3 UX/Modes/Tutorial Test Summary: %d passed, %d failed" % [passed, failed])
@@ -76,7 +78,26 @@ func _test_profile_store_tutorials() -> void:
 
 func _test_tutorial_all_25_stages_setup() -> void:
 	var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
-	_assert(ts.get_categories().size() == 5, "Tutorial has 5 categories (0..4)")
+	_assert(ts.get_categories().size() == 4, "Tutorial has 4 learning categories")
+	var basic_ids := [
+		"tut_0_0_start", "tut_0_2_action_pips", "tut_0_2_basic_move", "tut_0_3_combat_capture",
+		"tut_0_1_deploy_draw", "tut_0_4_victory_rules", "tut_0_5_passive_active", "tut_0_6_housing",
+		"tut_0_7_promotion", "tut_0_8_dead_draw",
+	]
+	var basic_stages: Array[Dictionary] = ts.get_stages_in_category(0)
+	_assert(basic_stages.size() == 10, "Basic category retains all 10 original stages")
+	for i in range(mini(basic_ids.size(), basic_stages.size())):
+		_assert(str(basic_stages[i].get("id", "")) == basic_ids[i], "Basic course order at position %d" % i)
+		if i > 0:
+			_assert(int(basic_stages[i].get("stage_idx", -2)) == int(basic_stages[i - 1].get("stage_idx", -1)) + 1, "Basic stages continue sequentially")
+	var race_stages: Array[Dictionary] = ts.get_stages_in_category(1)
+	_assert(race_stages.size() == 16, "Race category combines the 16 race lessons")
+	_assert(str(race_stages[0].get("id", "")) == "tut_1_3_slaughter_meat", "Orc core mechanic comes first")
+	_assert(str(race_stages[1].get("id", "")) == "tut_2_4_tree_growth", "Elf core mechanic comes first")
+	_assert(str(race_stages[2].get("id", "")) == "tut_3_1_dwarf_speed_track", "Dwarf core mechanic comes first")
+	_assert(int(race_stages[0].get("stage_idx", -1)) < int(race_stages[1].get("stage_idx", -1)) and int(race_stages[1].get("stage_idx", -1)) < int(race_stages[2].get("stage_idx", -1)), "Race core mechanics also follow the visible order in sequential progression")
+	_assert(ts.get_stages_in_category(2).is_empty(), "Practice category is a single guided match entry")
+	_assert(ts.get_stages_in_category(3).size() == 14, "Strategy category retains all 14 lessons")
 	_assert(ts.get_stage_count() == 40, "Tutorial has 40 stages (26 beginner + 14 strategy)")
 	for i in range(ts.get_stage_count()):
 		var st: Dictionary = ts.get_stage(i)
@@ -247,7 +268,7 @@ func _test_guided_basic_tutorials() -> void:
 				_assert(not tg.get_demo_cues(i, s, 0).is_empty(), "Guided %s step %d has demo" % [str(st["id"]), s])
 	_assert(ts.get_stage_count() == 40, "40 stages")
 	_assert(guided_count == 26, "Categories 0-3 are guided (26)")
-	_assert(strategy_count == 14, "Category 4 remains free (14)")
+	_assert(strategy_count == 14, "Strategy stages remain in the free-play category (14)")
 
 	# 1-b. category 1~3 (16개) 정답 시퀀스 실행 시 실제 클리어 검증
 	for i in range(ts.get_stage_count()):
@@ -272,7 +293,7 @@ func _test_guided_basic_tutorials() -> void:
 	ts.setup_stage(e00, idx00)
 	var cues00: Array = tg.get_demo_cues(idx00, 0, 0)
 	_assert(not cues00.is_empty() and e00.hands[1].size() == 1 and e00.get_unit_at(3, 0) == null, "get_demo_cues does not mutate engine")
-	_assert(not tg.action_matches(e00, idx00, 0, 0, {"kind": "play", "card_id": "orc_double_blade", "hand_index": 0, "to": Vector2i(3, 2)}), "0.0 rejects (3,2)")
+	_assert(tg.action_matches(e00, idx00, 0, 0, {"kind": "play", "card_id": "orc_double_blade", "hand_index": 0, "to": Vector2i(3, 2)}), "0.0 accepts (3,2)")
 	_assert(tg.action_matches(e00, idx00, 0, 0, {"kind": "play", "card_id": "orc_double_blade", "hand_index": 0, "to": Vector2i(3, 0)}), "0.0 accepts (3,0)")
 	e00.play_card(1, (e00.hands[1][0] as CardData).id, 3, 0)
 	_assert(tg.is_route_complete(idx00, 0, 1, e00), "0.0 route complete after (3,0)")
@@ -462,8 +483,8 @@ func _test_retry_and_multistep_chaining() -> void:
 
 func _test_strategy_tutorials() -> void:
 	var ts := load("res://scripts/core/TutorialStages.gd") as GDScript
-	var strat_stages: Array[Dictionary] = ts.get_stages_in_category(4)
-	_assert(strat_stages.size() == 14, "Category 4 (Strategy) has 14 sub-tutorials")
+	var strat_stages: Array[Dictionary] = ts.get_stages_in_category(3)
+	_assert(strat_stages.size() == 14, "Category 3 (Strategy) has 14 sub-tutorials")
 	for st in strat_stages:
 		var topic := str(st.get("topic", ""))
 		_assert(topic in ["기초 판단", "운영법", "오프닝", "상대별 대응"], "Strategy stage %s has valid topic: %s" % [str(st["id"]), topic])
@@ -542,10 +563,24 @@ func _test_strategy_tutorials() -> void:
 	_assert(ts.check_objective(e433, idx433), "4.3.3 Dwarf vs Orc accepts demolish on butcher")
 
 	var idx434: int = ts.get_stage_index_by_id("tut_4_3_4_dwarf_vs_elf")
+	var e434_switch := GameEngine.new()
+	ts.setup_stage(e434_switch, idx434)
+	e434_switch.execute_active(e434_switch.get_unit_at(2, 1).id, "switch_track", Vector2i(-1, -1))
+	_assert(not ts.check_objective(e434_switch, idx434), "4.3.4 switching track alone does not clear the threat response")
+
 	var e434 := GameEngine.new()
 	ts.setup_stage(e434, idx434)
 	e434.play_card(1, (e434.hands[1][0] as CardData).id, 0, 1)
 	_assert(ts.check_objective(e434, idx434), "4.3.4 Dwarf vs Elf accepts demolish on housed temple")
+
+	# 0.0 accepts any legal open cell on the player's back row.
+	var idx000: int = ts.get_stage_index_by_id("tut_0_0_start")
+	for col in range(GameEngine.COLS):
+		var e000 := GameEngine.new()
+		ts.setup_stage(e000, idx000)
+		var blade := e000.hands[1][0] as CardData
+		e000.play_card(1, blade.id, 3, col)
+		_assert(ts.check_objective(e000, idx000), "0.0 accepts valid back row placement at column %d" % col)
 
 
 func _test_ui_scripts_load() -> void:
@@ -575,6 +610,29 @@ func _test_ui_scripts_load() -> void:
 			max_child_min_y = maxf(max_child_min_y, (ch as Control).get_combined_minimum_size().y)
 	_assert(max_child_min_y > 100.0 and max_child_min_y <= 720.0, "MainMenu layout fits within 720p viewport height (min_y=%.1f)" % max_child_min_y)
 	mm.queue_free()
+
+
+func _test_practice_entry() -> void:
+	var script := load("res://scripts/ui/TutorialSelectModal.gd") as GDScript
+	var modal := script.new() as TutorialSelectModal
+	root.add_child(modal)
+	await process_frame
+	modal.open_modal(2)
+	await process_frame
+	_assert(modal._stage_list_vbox.get_child_count() == 1, "Practice category displays one AI practice match entry")
+	practice_requested_seen = false
+	modal.practice_requested.connect(_mark_practice_requested)
+	var card := modal._stage_list_vbox.get_child(0) as Control
+	var row := card.get_child(0) as HBoxContainer
+	var start_btn := row.get_child(1) as Button
+	_assert(start_btn.text == "대전 시작", "AI practice entry exposes a match start button")
+	start_btn.emit_signal("pressed")
+	_assert(practice_requested_seen, "AI practice start button emits practice_requested")
+	modal.queue_free()
+
+
+func _mark_practice_requested() -> void:
+	practice_requested_seen = true
 
 
 func _test_board_token_art_after_placement() -> void:

@@ -10,7 +10,7 @@ static func _dur(sec: float) -> float:
 	return maxf(0.02, sec / maxf(0.25, speed_scale))
 
 
-static func spawn(parent: Node, global_pos: Vector2, text_value: String, color: Color, font_size: int = 28) -> void:
+static func spawn(parent: Node, global_pos: Vector2, text_value: String, color: Color, font_size: int = 28, min_life: float = 0.5, alternate_side: bool = false) -> void:
 	var ft := FloatingText.new()
 	ft.text = text_value
 	ft.add_theme_font_size_override("font_size", font_size)
@@ -18,19 +18,21 @@ static func spawn(parent: Node, global_pos: Vector2, text_value: String, color: 
 	ft.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.05, 0.95))
 	ft.add_theme_constant_override("outline_size", 6)
 	ft.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ft.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ft.custom_minimum_size = Vector2(76, 40)
 	ft.z_index = 400
 	ft.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	parent.add_child(ft)
-	ft.global_position = global_pos - Vector2(36, 18)
+	ft.global_position = global_pos + Vector2(-38 + (18 if alternate_side else 0), -20)
 	ft.scale = Vector2(0.5, 0.5)
-	ft.pivot_offset = Vector2(36, 18)
+	ft.pivot_offset = Vector2(38, 20)
 
 	var tw := ft.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(ft, "scale", Vector2(1.2, 1.2), _dur(0.14)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ft, "global_position", ft.global_position + Vector2(0, -54), _dur(0.68)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ft, "modulate:a", 0.0, _dur(0.35)).set_delay(_dur(0.35))
+	tw.tween_property(ft, "scale", Vector2(1.12, 1.12), _dur(0.12)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ft, "global_position", ft.global_position + Vector2(0, -54), maxf(_dur(0.50), min_life)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ft, "modulate:a", 0.0, _dur(0.24)).set_delay(maxf(_dur(0.50), min_life))
 	tw.chain().tween_callback(ft.queue_free)
 
 

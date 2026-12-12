@@ -12,6 +12,7 @@ signal card_hovered(card_view: CardView, is_hovering: bool)
 @export var max_angle_deg: float = 16.0
 @export var arc_height: float = 28.0
 
+var card_scale := 1.0
 var card_views: Array[CardView] = []
 
 
@@ -60,7 +61,7 @@ func layout_cards(duration: float = 0.22) -> void:
 
 	var center_x := size.x * 0.5
 	var base_y := size.y * 0.5 - CardView.CARD_SIZE.y * 0.5
-	var spacing: float = minf(104.0, max_spread_width / float(maxi(1, count)))
+	var spacing: float = minf(CardView.CARD_SIZE.x * card_scale + 6.0, max_spread_width / float(maxi(1, count - 1)))
 	var total_w: float = spacing * (count - 1)
 
 	for i in count:
@@ -71,6 +72,9 @@ func layout_cards(duration: float = 0.22) -> void:
 		var y := base_y + (-curve_offset if is_opponent else curve_offset)
 		var angle_rad := deg_to_rad(t * max_angle_deg * (-0.7 if is_opponent else 1.0))
 
+		cv.base_scale = card_scale
+		cv.hover_offset = Vector2(0, base_y - y)
+		cv.hover_scale = card_scale + 0.09
 		cv.base_position = Vector2(x, y)
 		cv.base_rotation = angle_rad
 		cv.base_z_index = i + 1

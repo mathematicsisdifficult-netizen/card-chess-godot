@@ -6,11 +6,10 @@ extends RefCounted
 ## - 다단계(steps) 진행 및 단일 목표(check_objective) 호환을 모두 지원한다.
 
 const CATEGORIES: Array[Dictionary] = [
-	{"id": 0, "title": "0. 기본 튜토리얼", "desc": "예시를 보고 순서대로 따라 하는 기본 조작"},
-	{"id": 1, "title": "1. 오크", "desc": "도살자 오크 기본 유닛, 영웅, 도살/고기, 해체/직접해체, 마법"},
-	{"id": 2, "title": "2. 엘프", "desc": "트리로드 엘프 기본 유닛(수용 중 액티브), 영웅, 귀환, 나무, 건물, 마법"},
-	{"id": 3, "title": "3. 드워프", "desc": "철거광 드워프 속도와 노선, 기본 유닛, 영웅, 건물, 마법"},
-	{"id": 4, "title": "4. 전략", "desc": "공통 전략 기초, 종족별 운영법·오프닝, 6방향 상대별 대응"},
+	{"id": 0, "title": "1. 기본 튜토리얼", "desc": "필수 기초와 응용 규칙을 차례대로 익힙니다."},
+	{"id": 1, "title": "2. 종족별 튜토리얼", "desc": "오크·엘프·드워프의 핵심 메커니즘을 체험합니다."},
+	{"id": 2, "title": "3. 실전 연습", "desc": "선택한 종족으로 쉬운 AI와 실제 대전을 합니다."},
+	{"id": 3, "title": "4. 전략 튜토리얼", "desc": "공통 전략과 종족별 운영·상대 대응을 익힙니다."},
 ]
 
 const STAGES: Array[Dictionary] = [
@@ -47,8 +46,8 @@ const STAGES: Array[Dictionary] = [
 					{"cue": "cells", "cells": [Vector2i(3, 0)], "color": "green", "text": "강조된 초록색 칸으로 드래그해 놓습니다."},
 					{"cue": "chip", "index": 1, "text": "이 순서대로 따라 하세요."},
 				],
-				"focus_move_cells": [Vector2i(3, 0)],
-				"focus_cells": [Vector2i(3, 0)],
+				"focus_move_cells": [Vector2i(3, 0), Vector2i(3, 1), Vector2i(3, 2), Vector2i(3, 3)],
+				"focus_cells": [Vector2i(3, 0), Vector2i(3, 1), Vector2i(3, 2), Vector2i(3, 3)],
 			},
 		],
 	},
@@ -368,13 +367,10 @@ const STAGES: Array[Dictionary] = [
 		"steps": [
 			{
 				"title": "영웅 프로모션 실행",
-				"goal": "맨 위 줄의 '쌍날 전사'를 선택해 '영웅 프로모션' 액티브를 실행하세요.",
-				"guide": "건물이 없는 상대 진영 맨 위 줄에서 게임당 1회 프로모션이 가능합니다.",
-				"hint": "맨 위 줄 강조된 '쌍날 전사'를 클릭한 뒤 우측 '영웅 프로모션' 버튼을 누르세요.",
-				"actions": [
-					{"text": "선택", "color": "green"},
-					{"text": "영웅 프로모션", "color": "orange"},
-				],
+				"goal": "맨 위 줄의 쌍날 전사를 클릭한 뒤 오른쪽의 영웅 프로모션을 누르세요.",
+				"guide": "",
+				"hint": "",
+				"actions": [],
 				"solution": [
 					{"kind": "active", "card_id": "orc_double_blade", "from": Vector2i(0, 1), "active_id": "promote", "t1": Vector2i(-1, -1), "t2": Vector2i(-1, -1)},
 				],
@@ -1016,7 +1012,38 @@ const STAGES: Array[Dictionary] = [
 
 static func _all_stages() -> Array[Dictionary]:
 	var all: Array[Dictionary] = []
-	all.append_array(STAGES)
+	var basic_order := [
+		"tut_0_0_start",
+		"tut_0_2_action_pips",
+		"tut_0_2_basic_move",
+		"tut_0_3_combat_capture",
+		"tut_0_1_deploy_draw",
+		"tut_0_4_victory_rules",
+		"tut_0_5_passive_active",
+		"tut_0_6_housing",
+		"tut_0_7_promotion",
+		"tut_0_8_dead_draw",
+	]
+	for stage_id in basic_order:
+		for stage in STAGES:
+			if str(stage.get("id", "")) == stage_id:
+				all.append(stage)
+	var race_first := ["tut_1_3_slaughter_meat", "tut_2_4_tree_growth", "tut_3_1_dwarf_speed_track"]
+	for category_id in [1, 2, 3]:
+		var race_stages: Array[Dictionary] = []
+		for stage in STAGES:
+			if int(stage.get("category", -1)) == category_id:
+				race_stages.append(stage)
+		race_stages.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var a_rank := race_first.find(str(a.get("id", "")))
+			var b_rank := race_first.find(str(b.get("id", "")))
+			if a_rank == -1:
+				a_rank = race_first.size() + STAGES.find(a)
+			if b_rank == -1:
+				b_rank = race_first.size() + STAGES.find(b)
+			return a_rank < b_rank
+		)
+		all.append_array(race_stages)
 	var strat := load("res://scripts/core/StrategyTutorialStages.gd") as GDScript
 	if strat != null:
 		all.append_array(strat.get_stages())
@@ -1050,10 +1077,30 @@ static func get_stages_in_category(cat_id: int) -> Array[Dictionary]:
 	var all := _all_stages()
 	var res: Array[Dictionary] = []
 	for i in range(all.size()):
-		if int(all[i].get("category", 0)) == cat_id:
+		var stage_category := int(all[i].get("category", 0))
+		var include_stage := false
+		match cat_id:
+			0:
+				include_stage = stage_category == 0
+			1:
+				include_stage = stage_category in [1, 2, 3]
+			3:
+				include_stage = stage_category == 4
+		if include_stage:
 			var item := all[i].duplicate(true)
 			item["stage_idx"] = i
 			res.append(item)
+	if cat_id == 1:
+		var race_first := ["tut_1_3_slaughter_meat", "tut_2_4_tree_growth", "tut_3_1_dwarf_speed_track"]
+		res.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var a_rank := race_first.find(str(a.get("id", "")))
+			var b_rank := race_first.find(str(b.get("id", "")))
+			if a_rank == -1:
+				a_rank = race_first.size() + int(a.get("stage_idx", 0))
+			if b_rank == -1:
+				b_rank = race_first.size() + int(b.get("stage_idx", 0))
+			return a_rank < b_rank
+		)
 	return res
 
 
@@ -1289,7 +1336,7 @@ static func check_step_completed(engine: GameEngine, stage_idx: int, step_idx: i
 
 	match sid:
 		"tut_0_0_start":
-			return _has_own_card_at(engine, 1, "orc_double_blade", 3, 0)
+			return _has_own_card_at(engine, 1, "orc_double_blade", 3, 0) or _has_own_card_at(engine, 1, "orc_double_blade", 3, 1) or _has_own_card_at(engine, 1, "orc_double_blade", 3, 2) or _has_own_card_at(engine, 1, "orc_double_blade", 3, 3)
 
 		"tut_0_1_deploy_draw":
 			if step_idx == 0:

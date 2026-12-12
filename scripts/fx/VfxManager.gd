@@ -20,6 +20,8 @@ const VFX_SPRITES := {
 
 var speed_scale: float = 1.0
 var shake_scale: float = 1.0
+var flash_scale: float = 0.45
+var mobile_vfx: bool = false
 var _shake_target: Control = null
 var _shake_base_pos: Vector2 = Vector2.ZERO
 var _shake_trauma: float = 0.0
@@ -100,7 +102,7 @@ func _process(delta: float) -> void:
 
 	# 단일 Trauma 기반 화면 흔들림 (다중 호출 시 합산·클램프, 위치 드리프트 방지)
 	if _shake_trauma > 0.0 and _shake_target != null and is_instance_valid(_shake_target):
-		_shake_trauma = maxf(0.0, _shake_trauma - delta * 2.8)
+		_shake_trauma = maxf(0.0, _shake_trauma - delta * 2.8 * maxf(0.5, speed_scale))
 		if _shake_trauma <= 0.001 or shake_scale <= 0.001:
 			_shake_trauma = 0.0
 			_shake_target.position = _shake_base_pos
@@ -134,7 +136,7 @@ func _process(delta: float) -> void:
 			_projectiles.remove_at(i)
 		dirty = true
 
-	for arr in [_cleavers, _bites, _hooks, _splatters, _hammers, _vortexes, _sprite_bursts, _flashes, _impacts, _beams, _bolts, _sweeps, _pillars, _binds, _wind_spirits, _seed_plants, _sun_lasers, _shields, _summon_emblems, _arrows, _rail_dashes, _track_switches]:
+	for arr in [_cleavers, _bites, _splatters, _hammers, _vortexes, _sprite_bursts, _flashes, _impacts, _beams, _bolts, _sweeps, _pillars, _binds, _wind_spirits, _seed_plants, _sun_lasers, _shields, _summon_emblems, _arrows, _rail_dashes, _track_switches]:
 		for i in range(arr.size() - 1, -1, -1):
 			var it: Dictionary = arr[i]
 			it["age"] = float(it["age"]) + dt
@@ -290,7 +292,8 @@ func _draw() -> void:
 
 
 func _spawn_burst(pos: Vector2, count: int, col: Color, speed_min: float, speed_max: float, life: float, size_px: float, gravity: float = 160.0) -> void:
-	for _i in count:
+	var particle_count := int(round(float(count) * (0.5 if mobile_vfx else 1.0)))
+	for _i in particle_count:
 		var ang := randf() * TAU
 		var spd := randf_range(speed_min, speed_max)
 		_particles.append({
@@ -798,37 +801,37 @@ func _draw_fang_bite(bt: Dictionary, origin: Vector2) -> void:
 
 
 func _draw_rusty_hook(hk: Dictionary, origin: Vector2) -> void:
-	var t: float = clampf(float(hk["age"]) / float(hk["life"]), 0.0, 1.0)
-	var p_from: Vector2 = hk["from"] - origin
-	var p_to: Vector2 = hk["to"] - origin
-	var tip: Vector2
-	if t < 0.30:
-		tip = p_from.lerp(p_to, t / 0.30)
-	else:
-		var k := (t - 0.30) / 0.70
-		tip = p_to.lerp(p_from.lerp(p_to, 0.18), k)
+	var start: Vector2 = hk["from"] - origin
+	var tip: Vector2 = hk["tip"] - origin
+	var length := start.distance_to(tip)
+	if length < 2.0:
+		return
+	var angle := (tip - start).angle()
+	var dark := Color("#21191a")
+	var steel := Color("#bf8550")
+	var glint := Color("#fff1c9")
+	draw_set_transform(start, angle)
+	draw_line(Vector2.ZERO, Vector2(length, 0), dark, 6.0, true)
+	# 고리 간격을 고정하고 감기는 쪽에서만 남은 길이를 줄인다.
+	for i in int(length / 13.0):
+		var x := length - 7.0 - i * 13.0
+		var h := 4.0 if i % 2 == 0 else 1.6
+		var a := Vector2(x - 4.0, -h)
+		var b := Vector2(x + 4.0, -h)
+		var link := PackedVector2Array([a, b, Vector2(x + 8, 0), Vector2(b.x, h), Vector2(a.x, h), Vector2(x - 8, 0), a])
+		draw_polyline(link, dark, 5.0, true)
+		draw_polyline(link, steel, 2.8, true)
+		draw_line(a, b, glint, 1.8, true)
 
-	# 녹슨 쇠사슬 링크
-	var rust_dark := Color(0.36, 0.22, 0.16, 0.95)
-	var rust_light := Color(0.66, 0.38, 0.22, 0.95)
-	draw_line(p_from, tip, rust_dark, 6.0)
-	var dist := p_from.distance_to(tip)
-	var links := maxi(3, int(dist / 16.0))
-	for i in links:
-		var lp := p_from.lerp(tip, float(i) / float(links))
-		draw_arc(lp, 4.5, 0.0, TAU, 10, rust_light, 2.0)
-
-	# 녹슨 갈고리 끝부분
-	var dir := (p_to - p_from).normalized()
-	var perp := Vector2(-dir.y, dir.x)
-	var hook_pts := PackedVector2Array([
-		tip - dir * 8.0,
-		tip + dir * 12.0 + perp * 8.0,
-		tip + dir * 4.0 + perp * 20.0,
-		tip - dir * 6.0 + perp * 12.0,
-	])
-	draw_polyline(hook_pts, Color(0.74, 0.42, 0.24, 1.0), 4.5)
-	draw_circle(tip, 5.5, rust_dark)
+	draw_set_transform(tip, angle)
+	var hook := PackedVector2Array([Vector2(-8, 0), Vector2(6, 0), Vector2(12, -5), Vector2(12, -13), Vector2(6, -18), Vector2(-2, -16)])
+	draw_polyline(hook, dark, 10.0, true)
+	draw_polyline(hook, Color("#a97343"), 6.5, true)
+	draw_polyline(hook, Color("#f0e7cf"), 2.5, true)
+	draw_colored_polygon(PackedVector2Array([Vector2(2,-22), Vector2(-10,-12), Vector2(4,-12)]), glint)
+	draw_circle(Vector2(-6, 0), 5.0, dark)
+	draw_circle(Vector2(-6, 0), 3.0, glint)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _draw_giant_hammer(hm: Dictionary, origin: Vector2) -> void:
@@ -1041,7 +1044,7 @@ func _draw_seed_plant(sp: Dictionary, origin: Vector2) -> void:
 func play_screen_flash(color: Color, alpha: float = 0.28, duration: float = 0.18) -> void:
 	_flashes.append({
 		"color": color,
-		"alpha": alpha,
+		"alpha": alpha * flash_scale,
 		"age": 0.0,
 		"life": maxf(0.06, duration),
 	})
@@ -1078,29 +1081,49 @@ func play_hook_execute(from_global: Vector2, to_global: Vector2, target_token: C
 
 
 ## 갈고리 그랩: 갈고리 발사 → 톱니/윈치 소리 → 목적지까지 끌어당김 (황금 링/먼지만 연출)
-func play_hook_grab(from_global: Vector2, target_origin: Vector2, dest_global: Vector2, target_token: Control, sound_mgr: SoundManager) -> void:
-	await _play_hook_pull(from_global, target_origin, dest_global, target_token, sound_mgr, false)
+func play_hook_grab(from_global: Vector2, target_origin: Vector2, dest_global: Vector2, target_token: Control, sound_mgr: SoundManager, source: Control = null) -> void:
+	await _play_hook_pull(from_global, target_origin, dest_global, target_token, sound_mgr, false, source)
 
 
-func _play_hook_pull(from_global: Vector2, target_origin: Vector2, dest_global: Vector2, target_token: Control, sound_mgr: SoundManager, is_execute: bool) -> void:
-	_hooks.append({"from": from_global, "to": target_origin, "age": 0.0, "life": 0.58})
-	queue_redraw()
-	await get_tree().create_timer(_vfx_dur(0.17)).timeout
+func _play_hook_pull(from_global: Vector2, target_origin: Vector2, dest_global: Vector2, target_token: Control, sound_mgr: SoundManager, is_execute: bool, source: Control = null) -> void:
+	var dir := from_global.direction_to(target_origin)
+	var grip := -dir * 29.0
+	var start := from_global + dir * 28.0
+	var contact := target_origin + grip
+	var rate := _vfx_dur(1.0)
+	if not is_execute and is_instance_valid(source):
+		var rest := source.global_position
+		var recoil := create_tween()
+		recoil.tween_property(source, "global_position", rest - dir * 9.0, 0.075 * rate).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		recoil.tween_property(source, "global_position", rest, 0.05 * rate)
+		await recoil.finished
 
-	if sound_mgr != null:
+	var hook := {"from": start, "tip": start}
+	_hooks.append(hook)
+	if is_instance_valid(sound_mgr):
 		sound_mgr.play_sfx("gear_winch" if is_execute else "grab_chain", 0.03, 2.0)
-
-	if target_token != null and is_instance_valid(target_token):
-		var offset := target_token.size * 0.5
-		var tw := target_token.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_property(target_token, "global_position", dest_global - offset, _vfx_dur(0.38))
-	if is_execute:
-		await get_tree().create_timer(_vfx_dur(0.39)).timeout
-	else:
-		await get_tree().create_timer(_vfx_dur(0.34)).timeout
-		if sound_mgr != null:
-			sound_mgr.play_sfx("grab_latch", 0.03, 2.0)
-		await get_tree().create_timer(_vfx_dur(0.05)).timeout
+	var flight := create_tween()
+	flight.tween_method(func(p: Vector2) -> void:
+		hook["tip"] = p
+		queue_redraw()
+	, start, contact, 0.15 * rate)
+	await flight.finished
+	if not is_execute and is_instance_valid(sound_mgr):
+		sound_mgr.play_sfx("grab_latch", 0.03, 2.0)
+	_spawn_burst(contact, 10, Color("#ffe3a1"), 70.0, 185.0, 0.16, 2.6, 140.0)
+	_spawn_ring(contact, 4.0, 23.0, Color("#fff1ce"), 0.12, 2.5)
+	# 하나의 중심 좌표로 기물과 갈고리를 함께 이동한다.
+	var pull := create_tween()
+	pull.tween_interval(0.055 * rate)
+	pull.tween_method(func(center: Vector2) -> void:
+		if is_instance_valid(target_token):
+			target_token.global_position = center - target_token.size * 0.5
+		hook["tip"] = center + grip
+		queue_redraw()
+	, target_origin, dest_global, 0.32 * rate).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await pull.finished
+	_hooks.erase(hook)
+	queue_redraw()
 
 	if is_execute:
 		# 종료 시 붉은 물감 튀긴 잔상 + 푸슉!
@@ -1115,6 +1138,7 @@ func _play_hook_pull(from_global: Vector2, target_origin: Vector2, dest_global: 
 		_spawn_burst(dest_global, 28, Color(0.84, 0.06, 0.08), 90.0, 260.0, 0.46, 5.5, 220.0)
 		play_screen_flash(Color(0.85, 0.06, 0.08), 0.24, 0.22)
 	else:
+		spawn_landing_dust(dest_global + Vector2(0, 23))
 		_spawn_ring(dest_global, 14.0, 48.0, Color(0.95, 0.78, 0.34, 0.85), 0.32, 3.0)
 		_spawn_burst(dest_global, 12, Color(0.82, 0.72, 0.54), 50.0, 140.0, 0.34, 3.6, 120.0)
 	queue_redraw()
@@ -1277,6 +1301,14 @@ func play_dwarf_hammer_smash(global_pos: Vector2, sound_mgr: SoundManager) -> vo
 	_spawn_ring(global_pos, 18.0, 88.0, Color(0.98, 0.76, 0.24), 0.36, 7.0)
 	_spawn_burst(global_pos, 20, Color(1.0, 0.78, 0.26), 110.0, 260.0, 0.40, 4.5, 240.0)
 	play_screen_flash(Color(1.0, 0.76, 0.24), 0.20, 0.18)
+	# 충돌 지점에서 바닥 균열과 짧은 증기 분출
+	for side in [-1.0, 1.0]:
+		var crack_start := global_pos + Vector2(side * 4.0, 12.0)
+		var crack_end := crack_start + Vector2(side * randf_range(24.0, 38.0), randf_range(18.0, 30.0))
+		_spawn_burst(crack_end, 5, Color("#a7aeb0"), 30.0, 90.0, 0.28, 2.8, 85.0)
+		_spawn_ring(crack_start, 3.0, 16.0, Color("#d6a64e"), 0.24, 2.0)
+	for side in [-1.0, 1.0]:
+		_spawn_burst(global_pos + Vector2(side * 12.0, 20.0), 4, Color("#c5d0d2"), 24.0, 62.0, 0.42, 4.0, -50.0)
 
 	# 톱니바퀴와 나사가 사방으로 날아감
 	for i in 12:
@@ -2013,6 +2045,10 @@ func _draw_rail_dash(rd: Dictionary, origin: Vector2) -> void:
 	var perp := Vector2(-dir.y, dir.x)
 	var fade := sin(minf(1.0, t / 0.2) * (PI * 0.5)) * (1.0 - pow(t, 1.8))
 	var cur := p0.lerp(p1, ease(minf(1.0, t / 0.65), 0.45))
+	if actual_axis == "sleeper":
+		draw_line(p0, p1, Color("#171a1b"), 7.0, true)
+		draw_line(p0, p1, Color("#a58b62", 1.0 - t), 4.0, true)
+		return
 	var rail_col := Color(0.46, 0.96, 0.92) if actual_axis == "horizontal" else Color(1.0, 0.86, 0.36)
 
 	# 축 방향 평행 레일 2줄
@@ -2023,9 +2059,9 @@ func _draw_rail_dash(rd: Dictionary, origin: Vector2) -> void:
 		draw_line(rp0, rp1, Color(rail_col.r, rail_col.g, rail_col.b, 0.85 * fade), 2.4, true)
 
 	# 속도선 (speed가 클수록 길어짐)
-	var line_len := 24.0 + float(spd) * 18.0
-	for k: int in 4:
-		var side_off := (float(k) - 1.5) * 11.0
+	var line_len := 28.0 + float(spd) * 24.0
+	for k: int in (2 if mobile_vfx else 4):
+		var side_off := (float(k) - (0.5 if mobile_vfx else 1.5)) * 11.0
 		var sp := cur + perp * side_off
 		draw_line(sp - dir * line_len, sp, Color(rail_col.r, rail_col.g, rail_col.b, 0.78 * fade), 2.8, true)
 		draw_line(sp - dir * (line_len * 0.65), sp, Color(1.0, 0.98, 0.88, 0.95 * fade), 1.3, true)
@@ -2125,8 +2161,18 @@ func play_rail_dash(from_global: Vector2, to_global: Vector2, axis: String, spee
 		"age": 0.0,
 		"life": dur + 0.10,
 	})
+	# 속도가 높을수록 침목과 증기가 더 길게 이어진다.
+	var trail_start := from_global.lerp(to_global, 0.18)
+	var sleeper_count := 5 + clampi(speed, 1, 4) * 2
+	for i in sleeper_count:
+		var u := float(i + 1) / float(sleeper_count + 1)
+		var pt := trail_start.lerp(to_global, u)
+		var width := 13.0 + float(speed) * 2.0
+		var half := perp * width
+		_rail_dashes.append({"from": pt - half, "to": pt + half, "axis": "sleeper", "age": 0.0, "life": dur + 0.1, "speed": 0})
+		_spawn_burst(pt - dir * 8.0, 2 + speed, Color("#b6c1c5"), 16.0, 48.0 + speed * 16.0, 0.34, 3.0, -45.0)
 	# perp 양쪽으로 스파크/먼지 뿌리기
-	for i: int in 14:
+	for i: int in (7 if mobile_vfx else 14):
 		var side := -1.0 if i % 2 == 0 else 1.0
 		var u := float(i) / 13.0
 		var sp := from_global.lerp(to_global, u)

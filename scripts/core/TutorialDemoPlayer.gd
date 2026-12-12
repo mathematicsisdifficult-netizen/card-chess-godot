@@ -81,7 +81,7 @@ func handle_event(ev: GameEvent) -> void:
 			await tw.finished
 
 		GameEvent.Type.SUMMON:
-			var card: CardData = ev.payload.get("card")
+			var card := ev.display_card
 			if card == null:
 				return
 			var r: int = int(ev.payload.get("r", 0))
@@ -159,7 +159,7 @@ func handle_event(ev: GameEvent) -> void:
 				await tok.play_attack_lunge(target_pos, on_impact, battle._dur(0.08))
 
 		GameEvent.Type.DAMAGE:
-			var card: CardData = ev.payload.get("card")
+			var card := ev.display_card
 			var hp_lost: int = int(ev.payload.get("hp_lost", 0))
 			var r: int = int(ev.payload.get("r", 0))
 			var c: int = int(ev.payload.get("c", 0))
@@ -171,6 +171,7 @@ func handle_event(ev: GameEvent) -> void:
 			if card != null and ghost_tokens.has(card.id):
 				var tok: BoardToken = ghost_tokens[card.id]
 				if is_instance_valid(tok):
+					tok.card_data = card
 					tok.refresh(true, false, 1, card.speed, 1)
 
 		GameEvent.Type.DESTROY:
@@ -210,16 +211,20 @@ func handle_event(ev: GameEvent) -> void:
 						await battle.get_tree().create_timer(battle._dur(0.18)).timeout
 
 		GameEvent.Type.BUFF, GameEvent.Type.GROW:
-			var card: CardData = ev.payload.get("card")
+			var card := ev.display_card
 			var r: int = int(ev.payload.get("r", 0))
 			var c: int = int(ev.payload.get("c", 0))
 			var center: Vector2 = tiles[r][c].get_center_global()
 			if card != null and ghost_tokens.has(card.id):
 				var tok: BoardToken = ghost_tokens[card.id]
 				if is_instance_valid(tok):
+					tok.card_data = card
 					tok.refresh(true, false, 1, card.speed, 1)
-					tok.play_stat_buff_flash("atk", Color(0.45, 0.98, 0.56))
+					tok.play_stat_buff_flash(str(ev.payload.get("stat", "atk")), Color(0.45, 0.98, 0.56))
 			var label := "성장!" if ev.type == GameEvent.Type.GROW else "강화!"
+			match ev.payload.get("stat", ""):
+				"satiety_hp", "satiety_atk": label = "포만감 -1"
+				"freshness": label = "신선도 -1"
 			FloatingText.spawn(layer, center + Vector2(0, -14), label, Color(0.45, 0.98, 0.56), 22)
 			await battle.get_tree().create_timer(battle._dur(0.28)).timeout
 

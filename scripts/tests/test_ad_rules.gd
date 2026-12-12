@@ -1140,7 +1140,8 @@ func _test_forced_reckoning_rule() -> void:
 	victim.owner = 2
 	var meat := CardData.create_meat(9902, 1, victim)
 	eng.set_card_at(2, 2, meat)
-	_assert(eng.get_capture_scores()[1] == 0, "Ephemeral meat token is excluded from capture scores")
+	_assert(eng.get_capture_scores()[1] == 1, "Ephemeral meat token occupies a capture cell")
+	_assert(eng.get_reckoning_scores()[1] == 0, "Ephemeral meat token is excluded from reckoning scores")
 	_assert(eng.can_request_forced_reckoning(), "Turn 16 after draw with no action can request forced reckoning")
 
 	var req_events := eng.end_turn()

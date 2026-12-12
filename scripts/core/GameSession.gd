@@ -13,6 +13,7 @@ static var ai_difficulty: String = "normal"
 static var ai_first_player: String = "player" # "player" (P1 선공) | "ai" (P2 선공) | "random"
 static var match_mode: String = "ai" # "ai" | "local_2p" | "tutorial" | "online_pvp"
 static var tutorial_stage_idx: int = 0
+static var tutorial_practice: bool = false
 static var codex_initial_race: String = "slaughter_orc"
 static var sound_muted: bool = false
 static var online_local_player: int = 1

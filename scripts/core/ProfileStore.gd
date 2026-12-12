@@ -17,6 +17,8 @@ static var muted: bool = false
 static var fullscreen: bool = false
 static var anim_speed: float = 1.0 # 1.0 | 1.5 | 2.0
 static var shake_scale: float = 1.0 # 0.0 | 0.5 | 1.0
+static var reduce_flashes: bool = false
+static var mobile_vfx: bool = false
 
 # 전적 데이터
 static var race_stats: Dictionary = {} # { race_id: { "wins": int, "losses": int, "draws": int } }
@@ -44,6 +46,8 @@ static func save_settings(settings_path: String = DEFAULT_SETTINGS_PATH) -> void
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("gameplay", "anim_speed", anim_speed)
 	cfg.set_value("gameplay", "shake_scale", clampf(shake_scale, 0.0, 1.0))
+	cfg.set_value("accessibility", "reduce_flashes", reduce_flashes)
+	cfg.set_value("accessibility", "mobile_vfx", mobile_vfx)
 	cfg.save(settings_path)
 
 
@@ -59,6 +63,8 @@ static func _load_settings(settings_path: String) -> void:
 	if not (anim_speed in [1.0, 1.5, 2.0]):
 		anim_speed = 1.0
 	shake_scale = clampf(float(cfg.get_value("gameplay", "shake_scale", 1.0)), 0.0, 1.0)
+	reduce_flashes = bool(cfg.get_value("accessibility", "reduce_flashes", false))
+	mobile_vfx = bool(cfg.get_value("accessibility", "mobile_vfx", false))
 
 
 static func save_profile(profile_path: String = DEFAULT_PROFILE_PATH) -> void:

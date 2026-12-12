@@ -1,6 +1,8 @@
 class_name CardView
 extends Control
 
+const EffectText := preload("res://scripts/ui/CardEffectText.gd")
+
 ## 3단계: 클래식 판타지(하스스톤 스타일) 다층 카드 프레임 컴포넌트.
 ## 종족별 메탈/우드 베젤, 아치형 일러스트 창, 이름 리본, 양피지 효과창, 입체 스탯 보석을 제공한다.
 
@@ -19,6 +21,9 @@ var is_dragging: bool = false
 var is_preview_mode: bool = false
 
 var base_position: Vector2 = Vector2.ZERO
+var base_scale := 1.0
+var hover_offset := Vector2(0, -68)
+var hover_scale := 1.26
 var base_rotation: float = 0.0
 var base_z_index: int = 0
 
@@ -456,7 +461,7 @@ func _rebuild_visuals() -> void:
 		_art_sub.text = card_data.get_category_label()
 	_name_label.text = card_data.name
 	_type_label.text = "%s · %s" % [card_data.get_category_label(), sub_lbl]
-	_desc_label.text = CardDatabase.highlight_keywords_bbcode(card_data.effect_text)
+	_desc_label.text = EffectText.highlight(EffectText.summary(card_data))
 
 	var show_stats := card_data.category != CardData.Category.MAGIC
 	_atk_badge.visible = show_stats and (card_data.category == CardData.Category.UNIT or card_data.atk > 0)
@@ -618,7 +623,7 @@ func animate_to_rest(duration: float = 0.22) -> void:
 	_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_tween.tween_property(self, "position", base_position, duration)
 	_tween.tween_property(self, "rotation", base_rotation, duration)
-	_tween.tween_property(self, "scale", Vector2.ONE, duration)
+	_tween.tween_property(self, "scale", Vector2.ONE * base_scale, duration)
 
 
 func _on_mouse_entered() -> void:
@@ -631,9 +636,9 @@ func _on_mouse_entered() -> void:
 		_tween.kill()
 	z_index = 100
 	_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(self, "position", base_position + Vector2(0, -68), 0.16)
+	_tween.tween_property(self, "position", base_position + hover_offset, 0.16)
 	_tween.tween_property(self, "rotation", 0.0, 0.14)
-	_tween.tween_property(self, "scale", Vector2(1.26, 1.26), 0.16)
+	_tween.tween_property(self, "scale", Vector2.ONE * hover_scale, 0.16)
 
 
 func _on_mouse_exited() -> void:

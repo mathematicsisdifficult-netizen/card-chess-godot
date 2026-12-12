@@ -1,6 +1,8 @@
 class_name BoardToken
 extends Control
 
+signal attack_impact_reached
+
 ## 3단계: 유형별 실루엣 분리 보드 기물 토큰
 ## 유닛 = 하스스톤식 타원 초상화 / 건물 = 각진 성채·방패형
 ## 중립 행동 가능 링, 별도 액티브 가능 아이콘(금색 돌격과 구분), 대상 역할 링, 이동/공격 기회 도트.
@@ -576,7 +578,8 @@ func play_summon_anim() -> void:
 	await tw.finished
 
 
-func play_attack_lunge(target_global: Vector2, on_impact_cb: Callable = Callable(), hitstop_sec: float = 0.0) -> void:
+func play_attack_lunge(target_global: Vector2, on_impact_cb: Callable = Callable(), hitstop_sec: float = 0.0, duration_scale: float = 1.0) -> void:
+	var rate := maxf(0.25, duration_scale)
 	var orig_pos := global_position
 	var dir := (target_global - get_center_global()).normalized()
 	var pullback := orig_pos - dir * 16.0
@@ -585,34 +588,38 @@ func play_attack_lunge(target_global: Vector2, on_impact_cb: Callable = Callable
 	z_index = 220
 
 	var tw := create_tween()
-	tw.tween_property(self, "global_position", pullback, 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "global_position", impact, 0.11).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
-	if on_impact_cb.is_valid():
-		tw.tween_callback(on_impact_cb)
+	tw.tween_property(self, "global_position", pullback, 0.09 * rate).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "global_position", impact, 0.11 * rate).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		if on_impact_cb.is_valid():
+			on_impact_cb.call()
+		attack_impact_reached.emit()
+	)
 	if hitstop_sec > 0.0:
-		tw.tween_interval(hitstop_sec)
-	tw.tween_property(self, "global_position", orig_pos, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	await tw.finished
-	z_index = prev_z
+		tw.tween_interval(hitstop_sec * rate)
+	tw.tween_property(self, "global_position", orig_pos, 0.18 * rate).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func() -> void: z_index = prev_z)
+	await attack_impact_reached
 
 
-func play_hit_shake(knockback_dir: Vector2 = Vector2.ZERO, knockback_px: float = 10.0) -> void:
+func play_hit_shake(knockback_dir: Vector2 = Vector2.ZERO, knockback_px: float = 10.0, duration_scale: float = 1.0) -> void:
+	var rate := maxf(0.25, duration_scale)
 	var orig_pos := position
 	var tw := create_tween()
-	tw.tween_property(self, "modulate", Color(1.6, 0.45, 0.45, 1.0), 0.05)
+	tw.tween_property(self, "modulate", Color(1.6, 0.45, 0.45, 1.0), 0.05 * rate)
 	if knockback_dir.length_squared() > 0.001:
 		var kb := knockback_dir.normalized() * clampf(knockback_px, 6.0, 14.0)
 		var perp := Vector2(-kb.y, kb.x).normalized() * 3.5
-		tw.parallel().tween_property(self, "position", orig_pos + kb, 0.05).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-		tw.tween_property(self, "position", orig_pos + kb * 0.35 + perp, 0.04)
-		tw.tween_property(self, "position", orig_pos - kb * 0.18 - perp * 0.6, 0.04)
-		tw.tween_property(self, "position", orig_pos, 0.06).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(self, "position", orig_pos + kb, 0.05 * rate).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		tw.tween_property(self, "position", orig_pos + kb * 0.35 + perp, 0.04 * rate)
+		tw.tween_property(self, "position", orig_pos - kb * 0.18 - perp * 0.6, 0.04 * rate)
+		tw.tween_property(self, "position", orig_pos, 0.06 * rate).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	else:
-		tw.parallel().tween_property(self, "position", orig_pos + Vector2(8, -3), 0.04)
-		tw.tween_property(self, "position", orig_pos + Vector2(-8, 3), 0.05)
-		tw.tween_property(self, "position", orig_pos + Vector2(5, 0), 0.04)
-		tw.tween_property(self, "position", orig_pos, 0.04)
-	tw.parallel().tween_property(self, "modulate", Color.WHITE, 0.10)
+		tw.parallel().tween_property(self, "position", orig_pos + Vector2(8, -3), 0.04 * rate)
+		tw.tween_property(self, "position", orig_pos + Vector2(-8, 3), 0.05 * rate)
+		tw.tween_property(self, "position", orig_pos + Vector2(5, 0), 0.04 * rate)
+		tw.tween_property(self, "position", orig_pos, 0.04 * rate)
+	tw.parallel().tween_property(self, "modulate", Color.WHITE, 0.10 * rate)
 	await tw.finished
 
 
@@ -672,7 +679,8 @@ func play_stat_buff_flash(stat: String, flash_col: Color = Color(1.0, 0.24, 0.24
 	match stat:
 		"def": badge = _def_lbl
 		"speed": badge = _spd_lbl
-		"hp", "max_hp": badge = _hp_lbl
+		"hp", "max_hp", "freshness": badge = _hp_lbl
+		"satiety_hp", "satiety_atk": badge = _satiety_lbl
 		"atk": badge = _atk_lbl
 		_: return
 	if badge == null:
