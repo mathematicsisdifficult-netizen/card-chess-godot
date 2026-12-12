@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "definitions": {
+    "dwarf_armored_train": {
+      "passives": [
+        { "id": "counter_damage", "condition": "on_damaged", "effect": { "type": "damage", "amount": 1, "target": "attacker" } }
+      ],
+      "actives": [
+        {
+          "id": "switch_track", "label": "선로전환", "source": "board",
+          "condition": ["ally_turn", "action_charge>=1", "once_per_turn"],
+          "targets": [{ "step": 1, "role": "self", "filter": "train", "count": 1 }],
+          "effect": { "type": "switch_track" }, "destructive": false
+        }
+      ],
+      "keywords": ["철거", "선로전환", "방어기회"]
+    },
+    "dwarf_demolition_train": {
+      "passives": [
+        { "id": "bonus_move_on_building_destroy", "condition": "on_destroy_building", "effect": { "type": "buff_action", "stat": "move_chances", "amount": 1, "target": "self" } }
+      ],
+      "actives": [
+        {
+          "id": "switch_track", "label": "선로전환", "source": "board",
+          "condition": ["ally_turn", "action_charge>=1", "once_per_turn"],
+          "targets": [{ "step": 1, "role": "self", "filter": "train", "count": 1 }],
+          "effect": { "type": "switch_track" }, "destructive": false
+        }
+      ],
+      "keywords": ["철거", "선로전환", "방어기회"]
+    },
+    "dwarf_express_train": {
+      "passives": [
+        { "id": "express_train", "condition": "always", "effect": { "type": "aura", "scope": "self" } }
+      ],
+      "actives": [
+        {
+          "id": "switch_track", "label": "선로전환", "source": "board",
+          "condition": ["ally_turn", "action_charge>=1", "once_per_turn"],
+          "targets": [{ "step": 1, "role": "self", "filter": "train", "count": 1 }],
+          "effect": { "type": "switch_track" }, "destructive": false
+        }
+      ],
+      "keywords": ["철거", "선로전환", "방어기회"]
+    },
+    "dwarf_depot": {
+      "passives": [
+        { "id": "housing", "condition": "always", "effect": { "type": "grant", "flag": "coexist", "role": "ally" } },
+        { "id": "debris_on_ally_train_death", "condition": "on_ally_train_death", "effect": { "type": "summon", "spawn": "debris", "role": "ally" } }
+      ],
+      "actives": [
+        {
+          "id": "depot_revive", "label": "열차 소환", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "free"],
+          "targets": [{ "step": 1, "role": "ally", "filter": "debris", "count": 1 }],
+          "effect": { "type": "summon", "spawn": "graveyard_train" }, "destructive": true
+        }
+      ],
+      "keywords": ["수용"]
+    },
+    "dwarf_maintenance_base": {
+      "passives": [
+        { "id": "housing", "condition": "always", "effect": { "type": "grant", "flag": "coexist", "role": "ally" } },
+        { "id": "maintenance_def_aura", "condition": "always", "effect": { "type": "buff", "stat": "defense", "amount": 1, "role": "ally", "filter": "train_horizontal" } }
+      ],
+      "actives": [
+        {
+          "id": "maintenance_buff", "label": "DEF+3", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "free"],
+          "targets": [
+            { "step": 1, "role": "ally", "filter": "debris", "count": 1 },
+            { "step": 2, "role": "ally", "filter": "train_horizontal", "count": 1 }
+          ],
+          "effect": { "type": "buff", "stat": "defense", "amount": 3 }, "destructive": true
+        }
+      ],
+      "keywords": ["수용", "방어기회"]
+    },
+    "dwarf_fuel_base": {
+      "passives": [
+        { "id": "housing", "condition": "always", "effect": { "type": "grant", "flag": "coexist", "role": "ally" } },
+        { "id": "fuel_atk_aura", "condition": "always", "effect": { "type": "buff", "stat": "atk", "amount": 1, "role": "ally", "filter": "train_vertical" } },
+        { "id": "fuel_speed_aura", "condition": "always", "effect": { "type": "buff", "stat": "speed", "amount": 1, "role": "ally", "filter": "train_vertical" } }
+      ],
+      "actives": [
+        {
+          "id": "fuel_extra_action", "label": "행동력+1", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "free"],
+          "targets": [
+            { "step": 1, "role": "ally", "filter": "debris", "count": 1 },
+            { "step": 2, "role": "ally", "filter": "train_vertical", "count": 1 }
+          ],
+          "effect": { "type": "buff_action", "stat": "action", "amount": 1 }, "destructive": true
+        }
+      ],
+      "keywords": ["수용", "기동"]
+    },
+    "dwarf_head_on_collision": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "head_on_collision", "label": "정면충돌", "source": "hand",
+          "condition": ["ally_turn", "action_charge>=1"],
+          "targets": [
+            { "step": 1, "role": "ally", "filter": "train", "count": 1 },
+            { "step": 2, "role": "enemy", "filter": "same_line", "count": 1 }
+          ],
+          "effect": { "type": "damage", "source": "hp_plus_def", "recoil": "target_innate_atk" }, "destructive": false
+        }
+      ],
+      "keywords": ["철거"]
+    },
+    "dwarf_demolish": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "demolish_building", "label": "철거", "source": "hand",
+          "condition": ["ally_turn", "free"],
+          "targets": [{ "step": 1, "role": "building", "filter": "enemy", "count": 1 }],
+          "effect": { "type": "destroy", "scope": "coexist_unit" }, "destructive": true
+        }
+      ],
+      "keywords": ["철거"]
+    },
+    "dwarf_accelerate": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "accelerate_train", "label": "가속", "source": "hand",
+          "condition": ["ally_turn", "free"],
+          "targets": [{ "step": 1, "role": "unit", "filter": "ally_train_not_express", "count": 1 }],
+          "effect": { "type": "buff_action", "stat": "action", "amount": 1 }, "destructive": false
+        }
+      ],
+      "keywords": ["기동"]
+    },
+    "dwarf_runaway_train": {
+      "passives": [
+        { "id": "hero", "condition": "always", "effect": { "type": "aura", "scope": "self" } },
+        { "id": "hero_train_speed_aura", "condition": "turn_start", "effect": { "type": "buff", "stat": "speed", "amount": 1, "role": "ally", "filter": "train" } }
+      ],
+      "actives": [
+        {
+          "id": "switch_track", "label": "선로전환", "source": "board",
+          "condition": ["ally_turn", "action_charge>=1", "once_per_turn"],
+          "targets": [{ "step": 1, "role": "self", "filter": "train", "count": 1 }],
+          "effect": { "type": "switch_track" }, "destructive": false
+        },
+        {
+          "id": "nonstop_ram", "label": "논스톱 돌진", "source": "board",
+          "condition": ["ally_turn", "action_charge>=1", "once_per_turn"],
+          "targets": [{ "step": 1, "role": "empty", "filter": "line", "count": 1 }],
+          "effect": { "type": "move", "ram": true }, "destructive": true
+        }
+      ],
+      "keywords": ["철거", "선로전환", "방어기회", "논스톱"]
+    }
+  }
+}

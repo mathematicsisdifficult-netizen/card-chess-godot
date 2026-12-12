@@ -2,6 +2,7 @@ class_name BattleInputController
 extends Node
 
 const TutorialGuide := preload("res://scripts/core/TutorialGuide.gd")
+const TargetGuideAdapter := preload("res://scripts/ui/TargetGuideAdapter.gd")
 
 ## BattleScene에서 분리된 입력 / 드래그 / 타겟팅 / 전투·마법 미리보기 / 액티브 버튼 전담 컨트롤러
 ## - 손패 카드 드래그, 보드 토큰 이동·공격 드래그, 2단계 마법/액티브 대상 지정
@@ -20,6 +21,7 @@ var _dragged_token: BoardToken = null
 var _valid_play_cells: Array[Vector2i] = []
 var _valid_move_cells: Array[Vector2i] = []
 var _valid_attack_cells: Array[Vector2i] = []
+var _hover_cell: Vector2i = Vector2i(-1, -1)
 
 
 func setup(battle: BattleScene) -> void:
@@ -42,6 +44,9 @@ func on_hand_card_drag_started(card_view: CardView) -> void:
 		return
 	if _battle._tutorial_demo_active or _battle._tutorial_wrong_active:
 		return
+	if is_instance_valid(card_view) and card_view.card_data != null and _battle._preview_panel != null:
+		selected_token_id = -1
+		_battle._preview_panel.show_card(card_view.card_data, false)
 	var ap := _battle._active_human_player()
 	if _battle.engine.current_player != ap or _battle.engine.phase != GameEngine.Phase.PLAY:
 		_battle._show_warning_notice(_battle.engine.explain_cannot_play_card(ap, card_view.card_data, -1, -1))
@@ -70,12 +75,42 @@ func on_hand_card_drag_started(card_view: CardView) -> void:
 	var is_magic := card_view.card_data.category == CardData.Category.MAGIC
 	var is_summon_magic: bool = is_magic and card_view.card_data.meta.get("magic_type", "") == "summon"
 	var is_targeted_magic: bool = is_magic and not is_summon_magic
-	var is_damage_magic: bool = is_targeted_magic and str(card_view.card_data.meta.get("spell_kind", "damage")) in [
-		"damage", "destroy_damaged_unit", "slaughter_grant", "destroy_building", "eviction_order"
+	var spell_kind := str(card_view.card_data.meta.get("spell_kind", "damage"))
+	var is_damage_magic: bool = is_targeted_magic and spell_kind in [
+		"damage", "destroy_damaged_unit", "slaughter_grant", "destroy_building", "eviction_order", "thunder_dot", "head_on_collision"
 	]
-	var h_type := BoardTile.Highlight.ATTACK if is_damage_magic else BoardTile.Highlight.PLAY_OR_MOVE
+	var h_type: int = BoardTile.Highlight.SUMMON
+	if is_damage_magic:
+		h_type = BoardTile.Highlight.ATTACK
+	elif is_targeted_magic and spell_kind in ["heal", "accelerate_train", "solar_wind"]:
+		h_type = BoardTile.Highlight.HEAL_BUFF
+	var actor := _battle._active_human_player()
+	var role: String = "empty"
+	if is_damage_magic:
+		role = "ally" if spell_kind == "head_on_collision" else "enemy"
+	elif is_targeted_magic and spell_kind in ["heal", "accelerate_train", "solar_wind"]:
+		role = "ally"
+	var steps_data := TargetGuideAdapter.build_steps(card_view.card_data, "", [_valid_play_cells], _battle.engine, actor)
+	var marker_effect: String = "summon"
+	if is_damage_magic:
+		marker_effect = "damage"
+	elif h_type == BoardTile.Highlight.HEAL_BUFF:
+		marker_effect = "heal"
+	if not steps_data.is_empty():
+		marker_effect = str(steps_data[0].get("effect", marker_effect))
 	for pos in _valid_play_cells:
-		_battle._tiles[pos.x][pos.y].set_highlight(h_type)
+		var tile := _tile(pos)
+		if tile == null:
+			continue
+		tile.set_highlight(h_type)
+		tile.set_role_ring(role if steps_data.is_empty() else str(steps_data[0].get("role", role)), 0)
+		var tok := _token_at_cell(pos)
+		if tok != null:
+			var occupant := _battle.engine.get_card_at(pos.x, pos.y)
+			var shape := "summon"
+			if occupant != null:
+				shape = "buff" if occupant.owner == actor else "damage"
+			tok.set_target_marker(role if steps_data.is_empty() else str(steps_data[0].get("role", role)), 0, marker_effect, shape)
 
 	if is_targeted_magic:
 		var start := card_view.global_position + card_view.size * 0.5
@@ -90,18 +125,37 @@ func on_tile_pressed(cell: Vector2i) -> void:
 		var tok: BoardToken = _battle._tokens_by_id.get(front.id)
 		if is_instance_valid(tok):
 			on_token_drag_started(tok)
+	else:
+		selected_token_id = -1
+		_battle._preview_panel.clear_preview()
 
 
 func on_tile_hovered(cell: Vector2i, is_hovering: bool) -> void:
 	if _battle == null:
 		return
-	var front := _battle._get_front_card_at(cell.x, cell.y)
-	if is_hovering and front != null:
-		var tok: BoardToken = _battle._tokens_by_id.get(front.id)
-		if is_instance_valid(tok):
-			_battle._on_token_hovered(tok, true)
-	elif not is_hovering:
-		_battle._preview_panel.clear_preview()
+	if not _pending_target.is_empty():
+		if is_hovering:
+			_clear_hover_emphasis()
+			var valid: Array = _pending_target.get("valid_cells", [])
+			if valid.has(cell):
+				var t := _tile(cell)
+				if t != null:
+					t.set_hover_emphasis(true)
+			_update_target_preview_badge(cell)
+		else:
+			_clear_hover_emphasis()
+			_hide_preview_badge()
+		return
+	if _battle._preview_panel == null:
+		return
+	if _drag_mode != DragMode.NONE:
+		return
+	if is_hovering:
+		var front := _battle._get_front_card_at(cell.x, cell.y)
+		if front != null:
+			_battle._show_card_in_preview(front, cell)
+	else:
+		_battle._restore_or_clear_preview()
 
 
 func on_token_drag_started(token: BoardToken) -> void:
@@ -116,6 +170,7 @@ func on_token_drag_started(token: BoardToken) -> void:
 
 	# 공존 칸은 아군/적군 모두 클릭 시 뒤집기 버튼(아군은 액티브 버튼 포함) 표시
 	selected_token_id = token.card_data.id
+	_battle._show_card_in_preview(token.card_data, token.grid_pos)
 	rebuild_active_buttons()
 
 	var ap := _battle._active_human_player()
@@ -140,13 +195,26 @@ func on_token_drag_started(token: BoardToken) -> void:
 	var atk_range_cells := _battle.engine.get_attack_range_cells(token.card_data.id)
 
 	for pos in _valid_move_cells:
-		_battle._tiles[pos.x][pos.y].set_highlight(BoardTile.Highlight.PLAY_OR_MOVE)
+		var t := _tile(pos)
+		if t != null:
+			t.set_highlight(BoardTile.Highlight.MOVE)
 	for pos in atk_range_cells:
-		_battle._tiles[pos.x][pos.y].set_attack_range_preview(true, false)
+		var t := _tile(pos)
+		if t != null:
+			t.set_attack_range_preview(true, false)
 	for pos in _valid_attack_cells:
-		_battle._tiles[pos.x][pos.y].set_highlight(BoardTile.Highlight.ATTACK)
+		var t := _tile(pos)
+		if t != null:
+			t.set_highlight(BoardTile.Highlight.ATTACK)
+			t.set_role_ring("enemy", 0)
+		var tok_target := _token_at_cell(pos)
+		if tok_target != null:
+			tok_target.set_target_marker("enemy", 0, "damage", "damage")
+	var src_tile := _tile(token.grid_pos)
+	if src_tile != null:
+		src_tile.set_source_marker(true)
 
-	_battle._targeting_arrow.begin(token.get_center_global(), Color(0.28, 0.94, 0.48))
+	_battle._targeting_arrow.begin(token.get_center_global(), Color(0.26, 0.76, 0.94))
 
 
 func handle_input(event: InputEvent) -> void:
@@ -155,12 +223,23 @@ func handle_input(event: InputEvent) -> void:
 	if _battle._overlays != null and _battle._overlays.is_blocking_input():
 		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		cancel_pending_target()
-		cancel_drag()
+		if _battle._history_bar != null and _battle._history_bar.is_log_popup_open():
+			_battle._history_bar.close_log_popup()
+			return
+		# ESC = 전체 취소
+		cancel_all()
+		if selected_token_id > 0 or (_battle._preview_panel != null and _battle._preview_panel.visible):
+			selected_token_id = -1
+			_battle._preview_panel.clear_preview()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-		cancel_pending_target()
-		cancel_drag()
+		# 우클릭 = 2단계에서는 한 단계 뒤로, 그 외에는 전체 취소
+		if _step_back_pending():
+			return
+		cancel_all()
+		if selected_token_id > 0 or (_battle._preview_panel != null and _battle._preview_panel.visible):
+			selected_token_id = -1
+			_battle._preview_panel.clear_preview()
 		return
 
 	# 액티브 / 2단계 마법 타겟 클릭 모드 처리 (단일 진입점 + 이벤트 소비)
@@ -182,6 +261,12 @@ func handle_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var mpos := _battle.get_global_mouse_position()
 		var hover_cell := _get_tile_under_global_pos(mpos)
+		# 유효 칸 호버 강조 (드래그 중에도 갱신, 상태 변경 시에만 redraw)
+		_clear_hover_emphasis()
+		if _valid_play_cells.has(hover_cell) or _valid_move_cells.has(hover_cell) or _valid_attack_cells.has(hover_cell):
+			var ht := _tile(hover_cell)
+			if ht != null:
+				ht.set_hover_emphasis(true)
 
 		if _drag_mode == DragMode.HAND_CARD and is_instance_valid(_dragged_card_view):
 			var card := _dragged_card_view.card_data
@@ -219,15 +304,14 @@ func _finish_drag(drop_cell: Vector2i) -> void:
 				if card.category == CardData.Category.MAGIC and bool(card.meta.get("two_step", false)):
 					cancel_drag()
 					var s_kind: String = str(card.meta.get("spell_kind", ""))
-					var step2_hint := "2단계: 정면충돌할 같은 노선의 적을 클릭하세요 (우클릭: 취소)" if s_kind == "head_on_collision" \
-						else "2단계: ATK 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)"
 					_begin_pending_target({
 						"kind": "spell2",
 						"card_id": card.id,
+						"card": card,
 						"t1": drop_cell,
 						"valid_cells": _battle.engine.get_valid_second_targets(ap, card, drop_cell.x, drop_cell.y),
-						"hint": step2_hint,
-						"highlight": BoardTile.Highlight.ATTACK if s_kind == "head_on_collision" else BoardTile.Highlight.PLAY_OR_MOVE,
+						"steps": 2,
+						"highlight": BoardTile.Highlight.ATTACK if s_kind == "head_on_collision" else BoardTile.Highlight.HEAL_BUFF,
 					})
 					return
 				var play_action := {
@@ -284,7 +368,10 @@ func _finish_drag(drop_cell: Vector2i) -> void:
 					return
 				warn_msg = _battle.engine.explain_cannot_board_action(cid, drop_cell.x, drop_cell.y)
 
+	var played_hand_card := (_drag_mode == DragMode.HAND_CARD and not events.is_empty())
 	cancel_drag()
+	if played_hand_card and _battle._preview_panel != null:
+		_battle._preview_panel.clear_preview()
 	if warn_msg != "":
 		_battle._show_warning_notice(warn_msg)
 	if not events.is_empty():
@@ -305,12 +392,8 @@ func cancel_drag() -> void:
 		return
 	if _battle._targeting_arrow != null:
 		_battle._targeting_arrow.stop()
-	if _battle._attack_preview_badge != null:
-		_battle._attack_preview_badge.visible = false
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			_battle._tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
-			_battle._tiles[r][c].set_attack_range_preview(false)
+	_hide_preview_badge()
+	_clear_target_visuals()
 
 
 func _get_tile_under_global_pos(gpos: Vector2) -> Vector2i:
@@ -322,17 +405,103 @@ func _get_tile_under_global_pos(gpos: Vector2) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-func _update_attack_preview_badge(hover_cell: Vector2i, is_atk_hover: bool) -> void:
-	var badge := _battle._attack_preview_badge
-	if badge == null:
-		return
-	if not is_atk_hover or not is_instance_valid(_dragged_token) or hover_cell == Vector2i(-1, -1):
-		badge.visible = false
-		return
+## --- 보드 시점(뒤집힘) 대응 공통 헬퍼 & 용도별 하이라이트 적용 ---
 
-	var out := _battle.engine.preview_attack_outcome(_dragged_token.card_data, hover_cell.x, hover_cell.y)
+func _tile(cell: Vector2i) -> BoardTile:
+	if _battle == null:
+		return null
+	return _battle.get_tile(cell.x, cell.y)
+
+
+func _token_at_cell(cell: Vector2i) -> BoardToken:
+	if _battle == null:
+		return null
+	var front := _battle._get_front_card_at(cell.x, cell.y)
+	if front == null:
+		return null
+	var tok: BoardToken = _battle._tokens_by_id.get(front.id)
+	return tok if is_instance_valid(tok) else null
+
+
+func _role_of(cell: Vector2i, actor: int) -> String:
+	if _battle == null:
+		return "empty"
+	var c := _battle.engine.get_card_at(cell.x, cell.y)
+	if c == null:
+		return "empty"
+	return "ally" if c.owner == actor else "enemy"
+
+
+func get_pending_target_spec() -> Dictionary:
+	return _pending_target
+
+
+func _clear_hover_emphasis() -> void:
+	if _battle == null:
+		return
+	for r in GameEngine.ROWS:
+		for c in GameEngine.COLS:
+			var t := _battle.get_tile(r, c)
+			if t != null:
+				t.set_hover_emphasis(false)
+
+
+func _hide_preview_badge() -> void:
+	if _battle != null and _battle._attack_preview_badge != null:
+		_battle._attack_preview_badge.visible = false
+
+
+func _clear_target_visuals() -> void:
+	if _battle == null:
+		return
+	for r in GameEngine.ROWS:
+		for c in GameEngine.COLS:
+			var t := _battle.get_tile(r, c)
+			if t != null:
+				t.set_highlight(BoardTile.Highlight.NONE)
+				t.set_attack_range_preview(false)
+				t.set_role_ring("", 0)
+				t.set_source_marker(false)
+				t.set_hover_emphasis(false)
+	for tid in _battle._tokens_by_id.keys():
+		var tok: BoardToken = _battle._tokens_by_id[tid]
+		if is_instance_valid(tok):
+			tok.set_target_marker("", 0, "")
+
+
+func _apply_target_cells(cells: Array, role: String, step: int, effect: String, kind: String) -> void:
+	var h := TargetGuideAdapter.base_highlight(role, effect, kind)
+	var actor := _battle._active_human_player()
+	for pos in cells:
+		var t := _tile(pos)
+		if t == null:
+			continue
+		t.set_highlight(h)
+		t.set_role_ring(role, step)
+		var tok := _token_at_cell(pos)
+		if tok != null:
+			var occupant := _battle.engine.get_card_at(pos.x, pos.y)
+			# 소유자가 있는 칸은 아군=초록 / 적=빨강 십자. 빈 칸은 고스트 유지.
+			var shape := "summon"
+			if occupant != null:
+				shape = "buff" if occupant.owner == actor else "damage"
+			tok.set_target_marker(role, step, effect, shape)
+
+
+func _update_attack_preview_badge(hover_cell: Vector2i, is_atk_hover: bool) -> void:
+	if not is_atk_hover or not is_instance_valid(_dragged_token) or hover_cell == Vector2i(-1, -1):
+		_hide_preview_badge()
+		return
+	_show_outcome_badge(_dragged_token.card_data, hover_cell)
+
+
+func _show_outcome_badge(attacker: CardData, cell: Vector2i) -> void:
+	var badge := _battle._attack_preview_badge
+	if badge == null or attacker == null:
+		return
+	var out := _battle.engine.preview_attack_outcome(attacker, cell.x, cell.y)
 	if out.is_empty():
-		badge.visible = false
+		_hide_preview_badge()
 		return
 
 	var total_dmg: int = int(out["total_dmg"])
@@ -344,15 +513,95 @@ func _update_attack_preview_badge(hover_cell: Vector2i, is_atk_hover: bool) -> v
 	var is_effect_dmg: bool = bool(out["is_effect_dmg"])
 
 	if bool(out["lethal"]):
-		badge.text = "💀 처치! (%d 피해)" % total_dmg
+		badge.text = "처치! (%d 피해)" % total_dmg
 	elif def_before > 0 and not is_effect_dmg:
 		badge.text = "DEF %d→%d  |  HP %d→%d" % [def_before, def_after, hp_before, hp_after]
 	else:
 		badge.text = "HP %d → %d (-%d)" % [hp_before, hp_after, hp_dmg]
 
+	var center_tile := _tile(cell)
+	if center_tile == null:
+		_hide_preview_badge()
+		return
 	badge.visible = true
-	var center: Vector2 = _battle._tiles[hover_cell.x][hover_cell.y].get_center_global()
-	badge.global_position = center + Vector2(-badge.size.x * 0.5, -72.0)
+	badge.global_position = center_tile.get_center_global() + Vector2(-badge.size.x * 0.5, -72.0)
+
+
+func _source_card_for_pending() -> CardData:
+	if _pending_target.is_empty():
+		return null
+	var kind := str(_pending_target.get("kind", ""))
+	if kind == "spell2":
+		var c: CardData = _pending_target.get("card")
+		return c
+	var cid := int(_pending_target.get("card_id", -1))
+	var found := _battle.engine.find_card_on_board(cid)
+	return found.get("card") as CardData if not found.is_empty() else null
+
+
+func _update_target_preview_badge(cell: Vector2i) -> void:
+	var badge := _battle._attack_preview_badge
+	if badge == null or _pending_target.is_empty():
+		return
+	var valid: Array = _pending_target.get("valid_cells", [])
+	if cell == Vector2i(-1, -1) or not valid.has(cell):
+		_hide_preview_badge()
+		return
+	var actor := _battle._active_human_player()
+	var role := _role_of(cell, actor)
+	var src := _source_card_for_pending()
+	if role == "enemy" and src != null:
+		_show_outcome_badge(src, cell)
+		return
+	var steps_data: Array = _pending_target.get("steps_data", [])
+	var idx: int = clampi(int(_pending_target.get("step", 1)) - 1, 0, maxi(0, steps_data.size() - 1))
+	var label: String = "대상"
+	if idx < steps_data.size():
+		label = str(steps_data[idx].get("label", "대상"))
+	badge.text = "대상: %s" % label
+	var ct := _tile(cell)
+	if ct == null:
+		_hide_preview_badge()
+		return
+	badge.visible = true
+	badge.global_position = ct.get_center_global() + Vector2(-badge.size.x * 0.5, -72.0)
+
+
+## 우클릭: 2단계 대상 지정 중이면 1단계로 되돌린다. 성공적으로 되돌렸으면 true.
+func _step_back_pending() -> bool:
+	if _pending_target.is_empty():
+		return false
+	var steps: int = int(_pending_target.get("steps", 1))
+	var step: int = int(_pending_target.get("step", 1))
+	if steps < 2 or step < 2:
+		return false
+	var kind := str(_pending_target.get("kind", ""))
+	var cid := int(_pending_target.get("card_id", -1))
+	var actor := _battle._active_human_player()
+	if kind == "spell2":
+		var card: CardData = _pending_target.get("card")
+		if card == null:
+			return false
+		_begin_pending_target({
+			"kind": "spell2",
+			"card_id": cid,
+			"card": card,
+			"valid_cells": _battle.engine.get_valid_play_cells(actor, card),
+			"steps": 2,
+		})
+		return true
+	if kind == "active":
+		var aid := str(_pending_target.get("active_id", ""))
+		_begin_pending_target({
+			"kind": "active",
+			"card_id": cid,
+			"active_id": aid,
+			"steps": 2,
+			"step": 1,
+			"valid_cells": _battle.engine.get_active_targets(cid, aid, 1),
+		})
+		return true
+	return false
 
 
 func _update_spell_preview_badge(card: CardData, hover_cell: Vector2i, is_valid: bool) -> void:
@@ -371,110 +620,230 @@ func _update_spell_preview_badge(card: CardData, hover_cell: Vector2i, is_valid:
 			if target != null:
 				var dmg := int(card.meta.get("value", 2))
 				var hp_after := maxi(0, target.hp - dmg)
-				text = "💀 효과 파괴! (-%d)" % dmg if hp_after <= 0 else "효과 피해 HP %d → %d (-%d)" % [target.hp, hp_after, dmg]
+				text = "효과 파괴! (-%d)" % dmg if hp_after <= 0 else "효과 피해 HP %d → %d (-%d)" % [target.hp, hp_after, dmg]
 		"heal":
 			if target != null:
 				var val := int(card.meta.get("value", 2))
 				var hp_after := mini(target.max_hp, target.hp + val)
 				text = "회복 HP %d → %d (+%d)" % [target.hp, hp_after, hp_after - target.hp]
 		"destroy_damaged_unit":
-			text = "💀 부상 유닛 즉시 파괴"
+			text = "부상 유닛 즉시 파괴"
 		"slaughter_grant":
 			var u := _battle.engine.get_unit_at(hover_cell.x, hover_cell.y)
 			if u != null:
-				text = "💀 파괴 → 아군 ATK +%d" % u.innate_hp
+				text = "파괴 → 아군 ATK +%d" % u.innate_hp
 		"solar_wind":
-			text = "☀ 필드 모든 유닛: 아군 +1 회복 / 적 -1 피해"
+			text = "필드 모든 유닛: 아군 +1 회복 / 적 -1 피해"
 		"destroy_building":
-			text = "💥 적 건물 즉시 철거"
+			text = "적 건물 즉시 철거"
 		"eviction_order":
-			text = "⚠ 다음 적 턴 공존 건물 퇴거"
+			text = "다음 적 턴 공존 건물 퇴거"
 
 	if text == "":
-		badge.visible = false
+		_hide_preview_badge()
 		return
 	badge.text = text
+	var center_tile := _tile(hover_cell)
+	if center_tile == null:
+		_hide_preview_badge()
+		return
 	badge.visible = true
-	var center: Vector2 = _battle._tiles[hover_cell.x][hover_cell.y].get_center_global()
-	badge.global_position = center + Vector2(-badge.size.x * 0.5, -72.0)
+	badge.global_position = center_tile.get_center_global() + Vector2(-badge.size.x * 0.5, -72.0)
 
 
 func rebuild_active_buttons() -> void:
-	if _battle == null or _battle._active_box == null:
+	if _battle == null:
 		return
-	for ch in _battle._active_box.get_children():
-		ch.queue_free()
-	if selected_token_id <= 0:
-		return
+	_battle._restore_or_clear_preview()
 
-	# 공존 칸이면 내 턴이 아니어도(관전/확인용) 카드 뒤집기 버튼 표시
-	var found := _battle.engine.find_card_on_board(selected_token_id)
-	if not found.is_empty():
-		var cell := Vector2i(int(found["r"]), int(found["c"]))
-		if _battle.engine.is_cell_coexisting(cell.x, cell.y):
-			var flip_btn := Button.new()
-			flip_btn.text = "⇄ 카드 뒤집기"
-			flip_btn.custom_minimum_size = Vector2(0, 38)
-			flip_btn.modulate = Color(0.66, 0.92, 1.18)
-			flip_btn.pressed.connect(func() -> void: _battle._flip_coexist_cell(cell))
-			_battle._active_box.add_child(flip_btn)
 
-	if not _battle._can_player_interact() or _battle.engine.phase != GameEngine.Phase.PLAY:
-		return
-	var specs := _battle.engine.get_active_specs(selected_token_id)
-	for sp in specs:
-		_add_active_button(selected_token_id, sp)
+func build_preview_active_states(card: CardData) -> Array[Dictionary]:
+	var states: Array[Dictionary] = []
+	if _battle == null or _battle.engine == null or card == null:
+		return states
+	var found := _battle.engine.find_card_on_board(card.id)
+	if found.is_empty():
+		return states
 
-	# 공존(수용) 칸에서 건물이 앞면으로 선택된 경우, 내부 아군 유닛의 액티브(예: 태양 펄스 등)도 바로 표시
-	if not found.is_empty():
-		var sel_card: CardData = found["card"]
-		var cr: int = int(found["r"])
-		var cc: int = int(found["c"])
-		if sel_card.category == CardData.Category.BUILDING and _battle.engine.is_cell_coexisting(cr, cc):
+	var ap := _battle._active_human_player()
+	var can_interact := _battle._can_player_interact() and _battle.engine.phase == GameEngine.Phase.PLAY and card.owner == ap
+	var primary_id := _resolve_primary_active_id(card)
+
+	# Phase 2 읽기 전용 전체 조회로 각 액티브의 사용 가능/불가 상태를 개별 표시한다.
+	# 정의에 없는 레거시 제네릭(unboard/promote)은 기존 동작 유지를 위해 사용 가능할 때만 노출.
+	var primary_matched := false
+	for sp in _battle.engine.get_all_active_specs(card.id):
+		var aid := str(sp.get("id", ""))
+		var enabled := bool(sp.get("enabled", false))
+		var source := str(sp.get("source", ""))
+		if source == "hand" or (source == "generic" and not enabled):
+			continue
+		var is_prim := (primary_id != "" and aid == primary_id and not primary_matched)
+		if is_prim:
+			primary_matched = true
+		states.append({
+			"card_id": card.id,
+			"id": aid,
+			"label": str(sp.get("label", "")),
+			"steps": int(sp.get("steps", 0)),
+			"enabled": enabled,
+			"reason": str(sp.get("reason", "")),
+			"cost_text": str(sp.get("cost_text", "")),
+			"destructive": bool(sp.get("destructive", false)),
+			"is_primary": is_prim,
+		})
+
+	if primary_id != "" and not primary_matched:
+		states.append({
+			"card_id": card.id,
+			"id": primary_id,
+			"label": "",
+			"steps": 0,
+			"enabled": false,
+			"reason": _explain_active_disabled(card, primary_id, found),
+			"is_primary": true,
+		})
+
+	# 공존(수용) 칸에서 건물이 앞면으로 선택된 경우, 내부 아군 유닛의 액티브도 함께 표시
+	if can_interact:
+		var cr := int(found["r"])
+		var cc := int(found["c"])
+		if card.category == CardData.Category.BUILDING and _battle.engine.is_cell_coexisting(cr, cc):
 			var housed_u := _battle.engine.get_unit_at(cr, cc)
-			if housed_u != null and housed_u.owner == sel_card.owner and housed_u.id != selected_token_id:
+			if housed_u != null and housed_u.owner == card.owner and housed_u.id != card.id:
 				for usp in _battle.engine.get_active_specs(housed_u.id):
 					if str(usp.get("id", "")) == "unboard":
 						continue
-					_add_active_button(housed_u.id, usp)
+					states.append({
+						"card_id": housed_u.id,
+						"id": str(usp.get("id", "")),
+						"label": "%s (%s)" % [str(usp.get("label", "")), housed_u.name],
+						"steps": int(usp.get("steps", 0)),
+						"enabled": true,
+						"reason": "",
+						"is_primary": false,
+					})
+
+	return states
 
 
-func _add_active_button(cid: int, sp: Dictionary) -> void:
-	var btn := Button.new()
-	var lbl := str(sp["label"])
-	btn.text = "   %s" % lbl
-	var bolt_decal := ActiveBoltDecal.new()
-	bolt_decal.position = Vector2(8, 11)
-	btn.add_child(bolt_decal)
-	btn.tooltip_text = "액티브 효과: %s" % lbl
-	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	btn.add_theme_font_size_override("font_size", 13)
-	btn.custom_minimum_size = Vector2(0, 42)
-	btn.modulate = Color(1.15, 0.95, 0.45)
-	var aid: String = str(sp["id"])
-	var steps: int = int(sp["steps"])
-	if aid == "priest_sun_pulse":
-		btn.mouse_entered.connect(func() -> void: _highlight_sun_pulse_preview(cid))
-		btn.mouse_exited.connect(_clear_sun_pulse_preview)
-	btn.pressed.connect(func() -> void: on_active_button_pressed(cid, aid, steps))
-	_battle._active_box.add_child(btn)
+func _resolve_primary_active_id(card: CardData) -> String:
+	if bool(card.meta.get("switch_track", false)):
+		return "switch_track"
+	if bool(card.meta.get("nonstop_ram", false)):
+		return "nonstop_ram"
+	if bool(card.meta.get("depot_revive", false)):
+		return "depot_revive"
+	if int(card.meta.get("maintenance_buff", 0)) > 0:
+		return "maintenance_buff"
+	if int(card.meta.get("fuel_extra_action", 0)) > 0:
+		return "fuel_extra_action"
+	if card.meta.has("butcher_dismantle"):
+		return "dismantle"
+	if bool(card.meta.get("hook_grab", false)):
+		return "hook_grab"
+	if card.meta.has("priest_spirit_summon"):
+		return "priest_spirit_summon"
+	if card.meta.has("priest_plant_seed"):
+		return "priest_plant_seed"
+	if card.meta.has("priest_sun_pulse"):
+		return "priest_sun_pulse"
+	if card.meta.has("temple_momentum_grant"):
+		return "temple_momentum_grant"
+	if card.meta.has("temple_enemy_return_grant"):
+		return "temple_enemy_return_grant"
+	if card.meta.has("spirit_sacrifice") or bool(card.meta.get("is_wind_spirit", false)):
+		return "spirit_sacrifice"
+	if card.meta.has("entwine_column"):
+		return "entwine_column"
+	return ""
 
 
-class ActiveBoltDecal extends Control:
-	func _init() -> void:
-		custom_minimum_size = Vector2(18, 20)
-		size = Vector2(18, 20)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _explain_active_disabled(card: CardData, active_id: String, found: Dictionary) -> String:
+	var eng := _battle.engine
+	var ap := _battle._active_human_player()
+	if card.owner != ap:
+		return "(적군 기물)"
+	if not _battle._can_player_interact():
+		return "(상대 턴)"
+	if eng.phase != GameEngine.Phase.PLAY:
+		return "(드로우 단계)"
+	if card.hero_summon_lock_turn == eng.turn_number:
+		return "(소환 턴 불가)"
 
-	func _draw() -> void:
-		var c := Vector2(9, 10)
-		draw_circle(c, 8.5, Color(0.56, 0.24, 0.96, 0.28))
-		var bolt := PackedVector2Array([
-			c + Vector2(2, -8), c + Vector2(-5, -1), c + Vector2(1, -1),
-			c + Vector2(-2, 8), c + Vector2(5, -2), c + Vector2(0, -2)
-		])
-		draw_colored_polygon(bolt, Color(1.0, 0.86, 0.26))
-		draw_line(c + Vector2(1, -6.5), c + Vector2(-1.5, 5.5), Color(1.0, 1.0, 0.94), 1.4)
+	var r := int(found.get("r", -1))
+	var c := int(found.get("c", -1))
+	match active_id:
+		"switch_track":
+			if card.track_switched_this_turn:
+				return "(이번 턴 사용 완료)"
+		"nonstop_ram":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if card.unboarded_turn == eng.turn_number:
+				return "(수용 해제 턴 불가)"
+			if card.move_chances < 1:
+				return "(행동력 소진)"
+			return "(대상 없음)"
+		"depot_revive":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if eng.get_unit_at(r, c) != null:
+				return "(수용 중 불가)"
+			if eng._find_graveyard_train(card.owner) == null:
+				return "(묘지 열차 없음)"
+			return "(잔해 부족)"
+		"maintenance_buff", "fuel_extra_action":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if eng.get_active_targets(card.id, active_id, 1).is_empty():
+				return "(잔해 부족)"
+			return "(대상 없음)"
+		"dismantle":
+			if eng.get_active_targets(card.id, "dismantle", 1).is_empty():
+				return "(고기 부족)"
+			return "(대상 없음)"
+		"hook_grab", "temple_momentum_grant", "temple_enemy_return_grant":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			return "(대상 없음)"
+		"priest_spirit_summon", "priest_plant_seed", "priest_sun_pulse", "entwine_column":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if card.move_chances < 1 or card.attack_chances < 1:
+				return "(행동력 소진)"
+			return "(대상 없음)"
+		"spirit_sacrifice":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if card.hp <= 1:
+				return "(HP 2 이상 필요)"
+			return "(대상 없음)"
+	return "(발동 불가)"
+
+
+func on_active_skill_hovered(card_id: int, active_id: String, is_hovering: bool) -> void:
+	if _battle == null or not _pending_target.is_empty():
+		return
+	if not is_hovering:
+		_clear_target_visuals()
+		return
+	# 기존 태양 펄스 전용 로직은 유지하되, 다른 액티브도 같은 경로로 대상 칸을 표시한다.
+	if active_id == "priest_sun_pulse":
+		_highlight_sun_pulse_preview(card_id)
+		return
+	_clear_target_visuals()
+	var cells := _battle.engine.get_active_targets(card_id, active_id, 1)
+	if cells.is_empty():
+		return
+	var found := _battle.engine.find_card_on_board(card_id)
+	var card: CardData = found.get("card") as CardData if not found.is_empty() else null
+	var actor := _battle._active_human_player()
+	var steps_data := TargetGuideAdapter.build_steps(card, active_id, [cells], _battle.engine, actor)
+	var role: String = str(steps_data[0].get("role", "empty")) if steps_data.size() > 0 else "empty"
+	var effect: String = str(steps_data[0].get("effect", "")) if steps_data.size() > 0 else ""
+	var kind: String = str(steps_data[0].get("kind", "target")) if steps_data.size() > 0 else "target"
+	_apply_target_cells(cells, role, 0, effect, kind)
 
 
 func _highlight_sun_pulse_preview(card_id: int) -> void:
@@ -496,15 +865,20 @@ func _highlight_sun_pulse_preview(card_id: int) -> void:
 			if t.owner != card.owner:
 				has_enemy = true
 				break
-		_battle._tiles[nr][nc].set_highlight(BoardTile.Highlight.ATTACK if has_enemy else BoardTile.Highlight.PLAY_OR_MOVE)
+		var t := _tile(Vector2i(nr, nc))
+		if t != null:
+			t.set_highlight(BoardTile.Highlight.ATTACK if has_enemy else BoardTile.Highlight.HEAL_BUFF)
+			t.set_role_ring("enemy" if has_enemy else "ally", 0)
+		var tok := _token_at_cell(Vector2i(nr, nc))
+		if tok != null:
+			tok.set_target_marker("enemy" if has_enemy else "ally", 0, \
+				"damage" if has_enemy else "heal", "damage" if has_enemy else "buff")
 
 
 func _clear_sun_pulse_preview() -> void:
 	if _battle == null or not _pending_target.is_empty():
 		return
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			_battle._tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
+	_clear_target_visuals()
 
 
 func on_active_button_pressed(card_id: int, active_id: String, steps: int) -> void:
@@ -539,24 +913,13 @@ func on_active_button_pressed(card_id: int, active_id: String, steps: int) -> vo
 	var valid1 := _battle.engine.get_active_targets(card_id, active_id, 1)
 	if valid1.is_empty():
 		return
-	var is_atk := active_id in ["hook_execute", "hook_grab", "temple_enemy_return_grant", "spirit_sacrifice"]
-	var hint := "대상을 클릭하세요 (우클릭: 취소)"
-	match active_id:
-		"hook_execute": hint = "처형할 적 대상을 클릭하세요 (우클릭: 취소)"
-		"hook_grab": hint = "당길 적 카드를 클릭하세요 (우클릭: 취소)"
-		"direct_dismantle": hint = "직접해체할 아군 고기를 클릭하세요 (우클릭: 취소)"
-		"entwine_column": hint = "엔트로 변환할 아군 고목 열을 클릭하세요 (우클릭: 취소)"
-		"dismantle": hint = "1단계: 해체할 아군 고기를 클릭하세요 (우클릭: 취소)"
-		"priest_spirit_summon": hint = "바람 정령을 소환할 사거리(8방) 칸을 클릭하세요 (우클릭: 취소)"
-		"priest_plant_seed": hint = "나무(씨앗)를 소환할 8방 빈 칸을 클릭하세요 (우클릭: 취소)"
-		"temple_momentum_grant": hint = "기동+1을 부여할 아군 유닛을 클릭하세요 (우클릭: 취소)"
-		"temple_enemy_return_grant": hint = "귀환 효과를 부여할 적 카드를 클릭하세요 (우클릭: 취소)"
-		"spirit_sacrifice": hint = "자신을 제물로 현재 체력만큼 이동 불가로 만들 인접 적(8방)을 클릭하세요 (우클릭: 취소)"
-		"unboard": hint = "수용 해제할 인접 빈 칸을 클릭하세요 (우클릭: 취소)"
-		"nonstop_ram": hint = "논스톱으로 돌파할 노선 위 빈 칸을 클릭하세요 (우클릭: 취소)"
-		"depot_revive": hint = "1단계: 제물로 사용할 아군 잔해를 클릭하세요 (우클릭: 취소)"
-		"maintenance_buff": hint = "1단계: 제물로 사용할 아군 잔해를 클릭하세요 (우클릭: 취소)"
-		"fuel_extra_action": hint = "1단계: 제물로 사용할 아군 잔해를 클릭하세요 (우클릭: 취소)"
+	var found_src := _battle.engine.find_card_on_board(card_id)
+	var src_card: CardData = found_src.get("card") as CardData if not found_src.is_empty() else null
+	var actor := _battle._active_human_player()
+	var cells_by_step: Array = [valid1]
+	if steps == 2:
+		cells_by_step.append(_battle.engine.get_active_targets(card_id, active_id, 2))
+	var steps_data := TargetGuideAdapter.build_steps(src_card, active_id, cells_by_step, _battle.engine, actor)
 	_begin_pending_target({
 		"kind": "active",
 		"card_id": card_id,
@@ -564,21 +927,56 @@ func on_active_button_pressed(card_id: int, active_id: String, steps: int) -> vo
 		"steps": steps,
 		"step": 1,
 		"valid_cells": valid1,
-		"hint": hint,
-		"highlight": BoardTile.Highlight.ATTACK if is_atk else BoardTile.Highlight.PLAY_OR_MOVE,
+		"steps_data": steps_data,
 	})
 
 
 func _begin_pending_target(spec: Dictionary) -> void:
 	_clear_lifted_tokens()
+	_clear_hover_emphasis()
+	_hide_preview_badge()
+	_clear_target_visuals()
 	_pending_target = spec
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			_battle._tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
-			_battle._tiles[r][c].set_attack_range_preview(false)
-	var h: BoardTile.Highlight = spec["highlight"]
-	for pos in spec["valid_cells"]:
-		_battle._tiles[pos.x][pos.y].set_highlight(h)
+	var actor := _battle._active_human_player()
+	var step: int = maxi(1, int(spec.get("step", 1)))
+	var steps: int = maxi(1, int(spec.get("steps", 1)))
+
+	# 어댑터가 아직 단계 정의를 주지 않은 레거시 호출은 여기서 보완한다.
+	var steps_data: Array = spec.get("steps_data", [])
+	if steps_data.is_empty():
+		var src: CardData = null
+		if str(spec.get("kind", "")) == "spell2":
+			src = spec.get("card")
+		else:
+			var found := _battle.engine.find_card_on_board(int(spec.get("card_id", -1)))
+			src = found.get("card") as CardData if not found.is_empty() else null
+		var cells_by_step: Array = [spec.get("valid_cells", [])]
+		if steps == 2 and spec.has("t1"):
+			if str(spec.get("kind", "")) == "spell2" and src != null:
+				cells_by_step = [_battle.engine.get_valid_play_cells(actor, src), spec.get("valid_cells", [])]
+			elif str(spec.get("kind", "")) == "active":
+				cells_by_step = [_battle.engine.get_active_targets(
+					int(spec.get("card_id", -1)), str(spec.get("active_id", "")), 1), spec.get("valid_cells", [])]
+		steps_data = TargetGuideAdapter.build_steps(
+			src, str(spec.get("active_id", "")), cells_by_step, _battle.engine, actor)
+		_pending_target["steps_data"] = steps_data
+
+	var completed: Array = []
+	for i in range(steps):
+		completed.append(i + 1 < step or (i == 0 and spec.has("t1")))
+	_pending_target["completed_steps"] = completed
+
+	var idx: int = clampi(step - 1, 0, maxi(0, steps_data.size() - 1))
+	var cur: Dictionary = steps_data[idx] if steps_data.size() > 0 else {}
+	var role: String = str(cur.get("role", "empty"))
+	var effect: String = str(cur.get("effect", ""))
+	var kind: String = str(cur.get("kind", "target"))
+	var badge_step: int = step if steps > 1 else 0
+	_apply_target_cells(spec.get("valid_cells", []), role, badge_step, effect, kind)
+	if step > 1 and spec.has("t1"):
+		var src_tile := _tile(spec["t1"])
+		if src_tile != null:
+			src_tile.set_source_marker(true)
 	if spec.has("t1"):
 		var t1: Vector2i = spec["t1"]
 		var front := _battle._get_front_card_at(t1.x, t1.y)
@@ -587,7 +985,9 @@ func _begin_pending_target(spec: Dictionary) -> void:
 			if is_instance_valid(tok):
 				tok.set_selected_lift(true)
 				_battle.sound_mgr.play_sfx("card_draw", 0.04, -3.0)
-	_battle._phase_hint_label.text = str(spec["hint"])
+	var hint: String = str(cur.get("hint", spec.get("hint", "대상을 클릭하세요")))
+	_battle._phase_hint_label.text = hint
+	_battle._sync_target_step_bar()
 
 
 func _clear_lifted_tokens() -> void:
@@ -620,31 +1020,24 @@ func _handle_pending_target_click(cell: Vector2i) -> void:
 		var cur_step: int = int(_pending_target["step"])
 		if cur_step == 1 and steps == 2:
 			var valid2 := _battle.engine.get_active_targets(cid, aid, 2)
-			var step2_hint := "2단계: 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)"
-			match aid:
-				"hook_grab":
-					step2_hint = "당길 빈칸을 클릭하세요 (우클릭: 취소)"
-					var found_grabber := _battle.engine.find_card_on_board(cid)
-					if not found_grabber.is_empty():
-						var gr: int = int(found_grabber["r"])
-						var gc: int = int(found_grabber["c"])
-						var filtered2: Array[Vector2i] = []
-						for v in valid2:
-							if (gr == cell.x and v.x == gr and v.y > mini(gc, cell.y) and v.y < maxi(gc, cell.y)) \
-								or (gc == cell.y and v.y == gc and v.x > mini(gr, cell.x) and v.x < maxi(gr, cell.x)):
-								filtered2.append(v)
-						valid2 = filtered2
-				"dismantle":
-					var found_src := _battle.engine.find_card_on_board(cid)
-					var d_stat := "atk"
-					if not found_src.is_empty():
-						var src_c: CardData = found_src["card"]
-						d_stat = str(src_c.meta.get("butcher_dismantle", {}).get("stat", "atk"))
-					step2_hint = "2단계: %s 버프를 받을 아군 유닛을 클릭하세요 (우클릭: 취소)" % ("최대HP+" if d_stat == "max_hp" else "ATK+")
-				"maintenance_buff":
-					step2_hint = "2단계: DEF+3을 부여할 같은 열 아군 열차를 클릭하세요 (우클릭: 취소)"
-				"fuel_extra_action":
-					step2_hint = "2단계: 행동력+1을 부여할 같은 열 아군을 클릭하세요 (우클릭: 취소)"
+			var step2_hint := "2단계: 대상을 클릭하세요 (우클릭: 이전 단계 · ESC: 취소)"
+			var found_grabber := _battle.engine.find_card_on_board(cid)
+			if aid == "hook_grab" and not found_grabber.is_empty():
+				var gr: int = int(found_grabber["r"])
+				var gc: int = int(found_grabber["c"])
+				var filtered2: Array[Vector2i] = []
+				for v in valid2:
+					if (gr == cell.x and v.x == gr and v.y > mini(gc, cell.y) and v.y < maxi(gc, cell.y)) \
+						or (gc == cell.y and v.y == gc and v.x > mini(gr, cell.x) and v.x < maxi(gr, cell.x)):
+						filtered2.append(v)
+				valid2 = filtered2
+			var found_act_card := _battle.engine.find_card_on_board(cid)
+			var act_card: CardData = found_act_card.get("card") as CardData if not found_act_card.is_empty() else null
+			var actor := _battle._active_human_player()
+			var steps2_data := TargetGuideAdapter.build_steps(
+				act_card, aid, [_pending_target.get("valid_cells", []), valid2], _battle.engine, actor)
+			if steps2_data.size() > 1:
+				step2_hint = str(steps2_data[1].get("hint", step2_hint))
 			_begin_pending_target({
 				"kind": "active",
 				"card_id": cid,
@@ -653,8 +1046,8 @@ func _handle_pending_target_click(cell: Vector2i) -> void:
 				"step": 2,
 				"t1": cell,
 				"valid_cells": valid2,
+				"steps_data": steps2_data,
 				"hint": step2_hint,
-				"highlight": BoardTile.Highlight.PLAY_OR_MOVE,
 			})
 		elif aid == "depot_revive":
 			var owner_p: int = _battle._active_human_player()
@@ -707,11 +1100,13 @@ func cancel_pending_target() -> void:
 	if _battle == null:
 		return
 	_clear_lifted_tokens()
+	_hide_preview_badge()
+	_clear_hover_emphasis()
+	_clear_target_visuals()
 	if _pending_target.is_empty():
+		_battle._sync_target_step_bar()
 		return
 	_pending_target.clear()
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			_battle._tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
-			_battle._tiles[r][c].set_attack_range_preview(false)
+	_battle._sync_target_step_bar()
 	_battle._refresh_controls_state()
+

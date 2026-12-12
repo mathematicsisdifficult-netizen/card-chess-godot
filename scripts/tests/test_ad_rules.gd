@@ -27,6 +27,7 @@ func _initialize() -> void:
 	_test_treelord_elf_mechanics()
 	_test_treelord_elf_rework()
 	_test_rail_dwarf_mechanics()
+	_test_armored_train_counter_damage()
 	_test_patch_balance_and_gimmicks()
 	_test_forced_reckoning_rule()
 
@@ -452,9 +453,9 @@ func _test_rail_dwarf_mechanics() -> void:
 	_assert(eng.get_effective_speed(demo_train, 3, 1) == 2, "Fuel base grants +1 temp speed to vertical non-express train field-wide")
 	_assert(demo_train.atk == 2, "Fuel base grants +1 ATK to vertical train field-wide (1 -> 2)")
 
-	# 급행 열차는 1/3/3 능력치 및 급유기지 속력/가속 미적용 확인 (세로 ATK+1은 적용)
+	# 급행 열차는 1/3/1 능력치 및 급유기지 속력/가속 미적용 확인 (세로 ATK+1은 적용)
 	var express: CardData = db.create_card_instance("dwarf_express_train", 803, 1)
-	_assert(express.atk == 1 and express.hp == 3 and express.defense == 3, "Express Train base stats are 1/3/3")
+	_assert(express.atk == 1 and express.hp == 3 and express.defense == 1, "Express Train base stats are 1/3/1")
 	eng.set_card_at(2, 1, express)
 	eng._grant_basic_actions(express)
 	eng._sync_hero_auras()
@@ -475,7 +476,7 @@ func _test_rail_dwarf_mechanics() -> void:
 	_assert(demo_train.move_chances == moves_before_switch, "Switch track does NOT consume move chances")
 	_assert(eng.get_effective_speed(demo_train, 3, 1) == 1, "Fuel base speed bonus disappears on horizontal track")
 	_assert(demo_train.atk == 1, "Fuel base ATK+1 disappears on horizontal track")
-	_assert(demo_train.defense == 4, "Maintenance base grants +1 DEF immediately on horizontal track (3 -> 4)")
+	_assert(demo_train.defense == 2, "Maintenance base grants +1 DEF immediately on horizontal track (1 -> 2)")
 
 	# 철거열차 패시브: 적 건물 파괴 시 추가 이동기회 +1 (장갑열차는 미적용)
 	var dmove: CardData = db.create_card_instance("dwarf_demolition_train", 860, 1)
@@ -506,21 +507,15 @@ func _test_rail_dwarf_mechanics() -> void:
 	eng.clear_slot(1, 3, dmove)
 	eng.clear_slot(1, 2, arm_move)
 
-	# 장갑열차: 1/5/3 + 자기 턴 시작마다 HP 1 회복(최대치 초과 불가)
+	# 장갑열차: 1/4/1 + 기존 매턴 HP 회복 패시브 없음 (신규 반격 패시브는 별도 테스트)
 	var armor: CardData = db.create_card_instance("dwarf_armored_train", 864, 1)
-	_assert(armor.atk == 1 and armor.hp == 5 and armor.max_hp == 5 and armor.defense == 3, "Armored train base stats are 1/5/3")
+	_assert(armor.atk == 1 and armor.hp == 4 and armor.max_hp == 4 and armor.defense == 1, "Armored train base stats are 1/4/1")
 	eng.set_card_at(2, 3, armor)
-	armor.hp = 3
+	armor.hp = 2
 	eng.turn_number = 2 # next end_turn -> P1 turn 3
 	eng.current_player = 2
 	eng.end_turn()
-	_assert(armor.hp == 4, "Armored train regenerates +1 HP at owner turn start")
-	eng.end_turn() # P2 turn 4
-	_assert(armor.hp == 4, "Armored train does not regenerate on enemy turn start")
-	eng.turn_number = 4
-	eng.current_player = 2
-	eng.end_turn() # P1 turn 5
-	_assert(armor.hp == 5, "Armored train regeneration caps at max HP")
+	_assert(armor.hp == 2, "Armored train does not regenerate HP at owner turn start")
 	eng.clear_slot(2, 3, armor)
 	eng.turn_number = 3
 	eng.current_player = 1
@@ -543,18 +538,18 @@ func _test_rail_dwarf_mechanics() -> void:
 
 	# 2) 정비기지 액티브 (필드 전체 잔해 제물 -> 필드 전체 열차 DEF+3)
 	eng.execute_active(806, "maintenance_buff", Vector2i(2, 2), Vector2i(2, 1))
-	_assert(eng.get_building_at(2, 2) == null and demo_train.defense == 7, "Maintenance base tributes global debris to grant +3 DEF field-wide (4 -> 7)")
+	_assert(eng.get_building_at(2, 2) == null and demo_train.defense == 5, "Maintenance base tributes global debris to grant +3 DEF field-wide (2 -> 5)")
 
 	# 3) 정면충돌 마법 (행동력 소모한 열차 + 같은 노선 적, 장애물 불가 -> HP+DEF 피해 후 적 고유ATK 반동)
 	demo_train.track_axis = "vertical"
-	eng._sync_hero_auras() # 가로 DEF+1 해제 -> defense 6
+	eng._sync_hero_auras() # 가로 DEF+1 해제 -> defense 4
 	var enemy_u: CardData = db.create_card_instance("orc_double_blade", 807, 2) # 3/3/0
 	eng.set_card_at(1, 1, enemy_u)
 	var hoc: CardData = db.create_card_instance("dwarf_head_on_collision", 808, 1)
 	eng.hands[1].append(hoc)
 	eng.play_card(1, 808, 2, 1, 1, 1)
 	_assert(eng.get_unit_at(1, 1) == null, "Head-on collision deals HP+DEF damage and destroys enemy")
-	_assert(demo_train.defense == 3, "Head-on collision deals enemy innate ATK (3) recoil to ally train")
+	_assert(demo_train.defense == 1, "Head-on collision deals enemy innate ATK (3) recoil to ally train")
 
 	# 4) 폭주 열차 프로모션 & 패시브(매 턴 아군 열차 속력+1) & 논스톱(경로 장애물->잔해 & 속력 감소)
 	var promo_t: CardData = db.create_card_instance("dwarf_armored_train", 809, 1)
@@ -615,6 +610,65 @@ func _test_rail_dwarf_mechanics() -> void:
 	eng.execute_active(820, "depot_revive", Vector2i(2, 2), Vector2i(-1, -1), 821)
 	_assert(eng.get_unit_at(2, 0) == gy_t1, "Depot revive summons specifically chosen graveyard train (not just latest)")
 	_assert(not eng.graveyard[1].has(gy_t1) and eng.graveyard[1].has(gy_t2), "Chosen train removed from graveyard while other train remains")
+
+
+func _test_armored_train_counter_damage() -> void:
+	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
+	var eng := GameEngine.new()
+	eng.start_new_game("rail_dwarf", "slaughter_orc")
+	eng.current_player = 2
+	eng.phase = GameEngine.Phase.PLAY
+
+	for cell in [Vector2i(1, 1), Vector2i(2, 1)]:
+		var old_b: CardData = eng.get_building_at(cell.x, cell.y)
+		if old_b != null:
+			eng.clear_slot(cell.x, cell.y, old_b)
+		var old_u: CardData = eng.get_unit_at(cell.x, cell.y)
+		if old_u != null:
+			eng.clear_slot(cell.x, cell.y, old_u)
+
+	# 장갑 열차는 같은 턴에 여러 번 피해를 받아도 매번 반격한다.
+	# 공격자에게도 counter_damage를 부여해 연쇄 반격이 발생하지 않는지 함께 검증한다.
+	var armor: CardData = db.create_card_instance("dwarf_armored_train", 9401, 1)
+	eng.set_card_at(2, 1, armor)
+	var attacker: CardData = db.create_card_instance("orc_double_blade", 9402, 2)
+	attacker.atk = 1
+	attacker.hp = 10
+	attacker.max_hp = 10
+	attacker.defense = 0
+	attacker.max_defense = 0
+	attacker.meta["counter_damage"] = 1
+	eng.set_card_at(1, 1, attacker)
+	attacker.attack_chances = 3
+
+	var all_events: Array[GameEvent] = []
+	for i in range(3):
+		all_events.append_array(eng.attack_piece(attacker.id, 2, 1))
+	_assert(armor.hp == 2 and armor.defense == 0, "Armored train takes three hits (DEF then HP) in one turn")
+	_assert(attacker.hp == 7, "Armored train counters for 1 on every hit without chained counter damage")
+
+	var counter_hits := 0
+	for ev in all_events:
+		if ev.type == GameEvent.Type.DAMAGE \
+			and str(ev.payload.get("damage_source", "")) == "counter_damage" \
+			and ev.payload.get("card") == attacker:
+			counter_hits += 1
+	_assert(counter_hits == 3, "Three counter_damage events are emitted for three hits")
+
+	# 출처가 없는 피해(도트 데미지 등)는 반격하지 않는다.
+	var armor2: CardData = db.create_card_instance("dwarf_armored_train", 9403, 1)
+	eng.set_card_at(2, 2, armor2)
+	eng._apply_damage(armor2, 1, 2, 2, true, null, false, "dot_test")
+	_assert(armor2.hp == 3 and armor2.defense == 1, "Damage without an attacker does not trigger counter_damage")
+
+	# 건물 공격자에게도 반격 피해가 적용된다.
+	var building_attacker: CardData = db.create_card_instance("elf_forest_temple", 9404, 2)
+	eng.set_card_at(1, 2, building_attacker)
+	var bld_hp_before := building_attacker.hp
+	var bld_def_before := building_attacker.defense
+	eng._apply_damage(armor2, 1, 2, 2, false, building_attacker, false, "building_test")
+	_assert(building_attacker.hp < bld_hp_before or building_attacker.defense < bld_def_before, \
+		"counter_damage damages an attacking building")
 
 
 func _test_treelord_elf_rework() -> void:

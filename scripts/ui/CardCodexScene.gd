@@ -306,8 +306,9 @@ func _show_card_detail(card: CardData, deck_count: int) -> void:
 	if card.category != CardData.Category.MAGIC:
 		lines.append("능력치: ATK %d / HP %d / DEF %d" % [card.innate_atk, card.innate_hp, card.innate_defense])
 	lines.append("")
-	lines.append("효과:")
-	lines.append(card.effect_text if not card.effect_text.is_empty() else "특수 효과 없음")
+	lines.append("상세 규칙:")
+	var rule_body := card.rules_text if not card.rules_text.is_empty() else card.effect_text
+	lines.append(rule_body if not rule_body.is_empty() else "특수 효과 없음")
 	_detail_text.text = "\n".join(lines)
 
 

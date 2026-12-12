@@ -77,7 +77,10 @@ var innate_defense: int = 0
 
 var behavior: String = "" # warrior, archer, train, mage, spirit
 var building_type: String = "" # statue, fortress, tent
+## 카드 얼굴에 표시하는 압축 문구 (한눈에 읽는 스캔용)
 var effect_text: String = ""
+## 도감·전투 상세 전체 설명에 표시하는 정확한 규칙 문구
+var rules_text: String = ""
 var keywords: Array[String] = []
 var meta: Dictionary = {}
 
@@ -95,7 +98,7 @@ var temp_atk: int = 0 # 기동(+n) 등 턴 종료 시 소멸하는 임시 공격
 var pending_attack_boost: int = 0
 var track_axis: String = "vertical" # vertical(세로) | horizontal(가로)
 var speed: int = 0 # 열차 속력(n)
-var maintenance_def_bonus: int = 0 # 정비기지 가로 태세 비누적 방어력+1 추적
+var maintenance_def_bonus: int = 0 # 정비기지 가로 태세 방어력+1 (기지 수만큼 중첩) 추적
 var maintenance_def_broken_turn: int = -1 # 같은 턴 내 방어력 무한 재생 방지
 var track_atk_aura: int = 0 # 급유기지 세로 태세 ATK+1 오라 추적
 var immobile_until_turn: int = 0 # 이동 불가 유지 턴(turn_number <= immobile_until_turn 동안 이동 불가)
@@ -129,6 +132,7 @@ func clone_instance(new_id: int, new_owner: int) -> CardData:
 	c.behavior = behavior
 	c.building_type = building_type
 	c.effect_text = effect_text
+	c.rules_text = rules_text
 	c.keywords = keywords.duplicate()
 	c.meta = meta.duplicate(true)
 	c.track_axis = "vertical"
@@ -193,6 +197,7 @@ func transform_from_summon_spec(spec: Dictionary) -> void:
 	behavior = str(spec.get("behavior", ""))
 	building_type = str(spec.get("building_type", ""))
 	effect_text = str(spec.get("effect_text", ""))
+	rules_text = str(spec.get("rules_text", spec.get("effect_text", "")))
 	if spec.has("art_path"):
 		art_path = str(spec["art_path"])
 	if spec.get("trap_retaliation_kill", false):
@@ -260,9 +265,10 @@ static func create_plain_tree(new_id: int, new_owner: int, stage: int = 1) -> Ca
 		"treelord_elf",
 		0, 1, 0,
 		"", "statue",
-		"나무(씨앗) · 성장",
+		"성장",
 		{"is_tree": true, "tree_stage": 1, "coexist_mode": "housing"},
-		"res://assets/cards/elf_tree.png"
+		"res://assets/cards/elf_tree.png",
+		"자동 성장"
 	)
 	t.id = new_id
 	t.owner = new_owner
@@ -285,7 +291,8 @@ func set_tree_stage(stage: int) -> void:
 		max_hp = 1
 		defense = 0
 		max_defense = 0
-		effect_text = "나무(씨앗) · 성장"
+		effect_text = "성장"
+		rules_text = "자동 성장"
 	elif s == 2:
 		name = "나무(묘목)"
 		atk = 0
@@ -293,7 +300,8 @@ func set_tree_stage(stage: int) -> void:
 		max_hp = 2
 		defense = 0
 		max_defense = 0
-		effect_text = "나무(묘목) · 수용 · 성장"
+		effect_text = "성장 · 수용"
+		rules_text = "자동 성장 · 상시 수용"
 	else:
 		name = "나무"
 		atk = innate_atk
@@ -301,7 +309,8 @@ func set_tree_stage(stage: int) -> void:
 		max_hp = innate_hp
 		defense = innate_defense
 		max_defense = innate_defense
-		effect_text = "고목 · 수용 가능"
+		effect_text = "수용"
+		rules_text = "상시 수용"
 
 
 static func create_wind_spirit(new_id: int, new_owner: int) -> CardData:
@@ -311,9 +320,10 @@ static func create_wind_spirit(new_id: int, new_owner: int) -> CardData:
 		"treelord_elf",
 		0, 2, 0,
 		"spirit", "",
-		"정령 · 8방 · 제물(현재HP턴 이동불가, HP1 불가)",
+		"액티브(자신 제물) 인접 8방 적 이동 불가 (현재 HP만큼)",
 		{"is_wind_spirit": true, "spirit_sacrifice": {"label": "정령 희생"}},
-		"res://assets/cards/elf_wind_spirit.png"
+		"res://assets/cards/elf_wind_spirit.png",
+		"액티브(자신 제물, 턴당 1회) 인접 8방 적 1장에 현재 HP만큼 이동 불가 (HP 1 불가)"
 	)
 	s.id = new_id
 	s.owner = new_owner
@@ -327,9 +337,10 @@ static func create_ent(new_id: int, new_owner: int, from_tree: CardData) -> Card
 		"treelord_elf",
 		from_tree.atk, maxi(1, from_tree.hp), from_tree.defense,
 		"warrior", "",
-		"전사 · 귀환",
+		"귀환",
 		{"return": true, "mutated": true},
-		"res://assets/cards/elf_ent.png"
+		"res://assets/cards/elf_ent.png",
+		"반응 귀환으로 파괴 시 그 칸에 씨앗 나무 소환"
 	)
 	e.id = new_id
 	e.owner = new_owner
@@ -346,9 +357,10 @@ static func create_meat(new_id: int, new_owner: int, victim: CardData) -> CardDa
 		0,
 		"",
 		"statue",
-		"고기(HP3) · 석상",
+		"해체 제물 · 턴 종료마다 HP 1 감소",
 		{"is_meat": true, "freshness": 3, "meat_trigger_name": victim.name},
-		"res://assets/cards/orc_meat.png"
+		"res://assets/cards/orc_meat.png",
+		"상시 해체 제물 · 자동 턴 종료마다 HP 1 감소 (0이 되면 파괴)"
 	)
 	m.id = new_id
 	m.owner = new_owner
@@ -370,9 +382,10 @@ static func create_debris(new_id: int, new_owner: int) -> CardData:
 		"rail_dwarf",
 		0, 1, 0,
 		"", "statue",
-		"잔해(0/1) · 석상",
+		"제물 · 기지 액티브",
 		{"is_debris": true},
-		"res://assets/cards/dwarf_debris.png"
+		"res://assets/cards/dwarf_debris.png",
+		"상시 제물 · 기지 액티브에 사용"
 	)
 	d.id = new_id
 	d.owner = new_owner
@@ -413,7 +426,8 @@ static func _make_template(
 	p_btype: String,
 	p_effect: String,
 	p_meta: Dictionary = {},
-	p_art_path: String = ""
+	p_art_path: String = "",
+	p_rules: String = ""
 ) -> CardData:
 	var c := CardData.new()
 	c.name = p_name
@@ -430,6 +444,7 @@ static func _make_template(
 	c.behavior = p_behavior
 	c.building_type = p_btype
 	c.effect_text = p_effect
+	c.rules_text = p_rules if not p_rules.is_empty() else p_effect
 	c.meta = p_meta
 	c.track_axis = "vertical"
 	c.speed = int(p_meta.get("speed", 0))

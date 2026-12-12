@@ -3,7 +3,8 @@ extends Control
 
 ## 3단계: 유형별 실루엣 분리 보드 기물 토큰
 ## 유닛 = 하스스톤식 타원 초상화 / 건물 = 각진 성채·방패형
-## 맥동하는 행동 가능 오라, 기병 돌격 준비(황금 오라), 이동/공격 기회 도트, 호버 프리뷰 시그널 지원.
+## 중립 행동 가능 링, 별도 액티브 가능 아이콘(금색 돌격과 구분), 대상 역할 링, 이동/공격 기회 도트.
+## 맥동은 턴 시작/호버 시 1회 트윈으로만 발생(상시 redraw 없음).
 
 signal token_drag_started(token: BoardToken)
 signal token_hovered(token: BoardToken, is_hovering: bool)
@@ -39,10 +40,15 @@ var _track_arrow_up: TrackArrow
 var _track_arrow_down: TrackArrow
 var _track_arrow_left: TrackArrow
 var _track_arrow_right: TrackArrow
+var _top_left_row: HBoxContainer
+var _top_right_row: HBoxContainer
+var _return_emblem: StatusEmblem
 var _status_row: HBoxContainer
+var _target_marker: TargetRingMarker
+var _active_ready_icon: ActiveReadyIcon
+var _pulse_tween: Tween
 var _had_immobile_badge: bool = false
 var _last_track_axis: String = ""
-var _pulse_time: float = 0.0
 var _is_lifted: bool = false
 var _lift_base_y: float = 0.0
 var _lift_time: float = 0.0
@@ -70,16 +76,15 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if _aura != null and _aura.visible:
-		_pulse_time += delta * 4.5
-		_aura.modulate.a = 0.65 + 0.35 * sin(_pulse_time)
+	# 행동 가능 오라 맥동은 제거: 턴 시작/호버 시 pulse_actionable()가 1회만 트윈한다.
 	if _is_lifted:
 		_lift_time += delta * 5.0
 		position.y = _lift_base_y - 10.0 + sin(_lift_time) * 3.0
 
 
 func _build_nodes() -> void:
-	# 1) 행동 가능 발광 오라 (초록 = 행동 가능, 황금 = 기병 공격 준비)
+	# 1) 행동 가능 표시 (중립 청색 고정 링 = 이동 목적지 초록과 겹치지 않게).
+	#    황금 오라는 기병 돌격( temp_atk ) 전용, 액티브 가능은 별도 보라 아이콘으로 분리.
 	_aura = Panel.new()
 	_aura.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_aura.offset_left = -5
@@ -89,6 +94,10 @@ func _build_nodes() -> void:
 	_aura.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_aura.visible = false
 	add_child(_aura)
+
+	_active_ready_icon = ActiveReadyIcon.new()
+	_active_ready_icon.position = Vector2(TOKEN_SIZE.x - 24, 30)
+	add_child(_active_ready_icon)
 
 	# 1-b) 공존 시 뒷면에 카드가 붙어있음을 보여주는 모서리 삐져나옴(Peeking Edge)
 	_back_peek = Panel.new()
@@ -169,11 +178,41 @@ func _build_nodes() -> void:
 	_atk_dot.position = Vector2(47, 1)
 	add_child(_atk_dot)
 
-	# 4) 4모서리 입체 스탯 보석 (좌상단 속력, 우상단 방어력, 좌하단 공격력, 우하단 체력)
+	# 3-b) 좌상단 핵심 자원 배지 3종 전용 컨테이너 (열차 속력 / 마법사 행동력 / 오크 포만감)
+	_top_left_row = HBoxContainer.new()
+	_top_left_row.position = Vector2(-5, -4)
+	_top_left_row.add_theme_constant_override("separation", 2)
+	_top_left_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_top_left_row)
+
+	# 4) 4모서리 입체 스탯 보석 (좌상단 속력·행동력·포만감, 우상단 방어력·귀환, 좌하단 공격력, 우하단 체력)
 	_spd_lbl = _make_badge(Color(0.12, 0.62, 0.56), Color(0.56, 0.98, 0.92), 7)
-	_spd_lbl.position = Vector2(-5, -4)
 	_spd_lbl.visible = false
-	add_child(_spd_lbl)
+	_top_left_row.add_child(_spd_lbl)
+
+	_action_badge = _make_badge(Color(0.52, 0.20, 0.88), Color(0.88, 0.68, 1.0), 7)
+	_action_badge.visible = false
+	_top_left_row.add_child(_action_badge)
+
+	_satiety_lbl = _make_badge(Color(0.84, 0.16, 0.20), Color(1.0, 0.68, 0.64), 7)
+	_satiety_lbl.visible = false
+	_top_left_row.add_child(_satiety_lbl)
+
+	# 우상단 방어 및 생존 상태 컨테이너 (귀환 / 방어력·방어기회)
+	_top_right_row = HBoxContainer.new()
+	_top_right_row.position = Vector2(TOKEN_SIZE.x - 63, -4)
+	_top_right_row.custom_minimum_size = Vector2(68, 29)
+	_top_right_row.alignment = BoxContainer.ALIGNMENT_END
+	_top_right_row.add_theme_constant_override("separation", 2)
+	_top_right_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_top_right_row)
+
+	_return_emblem = StatusEmblem.new("return", 0, false, 24.0)
+	_return_emblem.visible = false
+	_top_right_row.add_child(_return_emblem)
+
+	_def_lbl = _make_badge(Color(0.18, 0.48, 0.86), Color(0.74, 0.90, 1.0), 7)
+	_top_right_row.add_child(_def_lbl)
 
 	_atk_lbl = _make_badge(Color(0.86, 0.50, 0.10), Color(1.0, 0.86, 0.48), 14)
 	_atk_lbl.position = Vector2(-5, TOKEN_SIZE.y - 26)
@@ -182,20 +221,6 @@ func _build_nodes() -> void:
 	_hp_lbl = _make_badge(Color(0.78, 0.16, 0.20), Color(1.0, 0.78, 0.56), 14)
 	_hp_lbl.position = Vector2(TOKEN_SIZE.x - 24, TOKEN_SIZE.y - 26)
 	add_child(_hp_lbl)
-
-	_def_lbl = _make_badge(Color(0.18, 0.48, 0.86), Color(0.74, 0.90, 1.0), 7)
-	_def_lbl.position = Vector2(TOKEN_SIZE.x - 24, -4)
-	add_child(_def_lbl)
-
-	_action_badge = _make_badge(Color(0.52, 0.20, 0.88), Color(0.88, 0.68, 1.0), 7)
-	_action_badge.position = Vector2(-5, -4)
-	_action_badge.visible = false
-	add_child(_action_badge)
-
-	_satiety_lbl = _make_badge(Color(0.84, 0.16, 0.20), Color(1.0, 0.68, 0.64), 7)
-	_satiety_lbl.position = Vector2(-5, -4)
-	_satiety_lbl.visible = false
-	add_child(_satiety_lbl)
 
 	# 5) 공존 상태 장식 데칼 (80x24 Control self draw)
 	_coexist_ribbon = CoexistDecal.new()
@@ -251,13 +276,20 @@ func _build_nodes() -> void:
 	_track_arrow_right.position = Vector2(TOKEN_SIZE.x - 5, TOKEN_SIZE.y * 0.5 - 15)
 	add_child(_track_arrow_right)
 
-	# 8) 상태 이상 / 특수 상태 38x38 StatusEmblem 배지 (왼쪽 위 -10,-14 근처)
+	# 8) 동적 상태이상 배지 (하단 테두리 중앙 ATK/HP 사이, 일러스트 중앙 가림 방지)
 	_status_row = HBoxContainer.new()
-	_status_row.position = Vector2(-10, -14)
+	_status_row.position = Vector2(24, TOKEN_SIZE.y - 24)
+	_status_row.custom_minimum_size = Vector2(44, 22)
+	_status_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_status_row.add_theme_constant_override("separation", 2)
 	_status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_row.visible = false
 	add_child(_status_row)
+
+	# 9) 대상 지정 마커: 토큰이 칸 하이라이트를 가려도 역할색 링/단계 배지가 보이게 토큰 위에 직접 그린다.
+	_target_marker = TargetRingMarker.new()
+	_target_marker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_target_marker)
 
 
 func _make_badge(bg: Color, rim: Color, radius: int) -> Label:
@@ -356,7 +388,8 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 	# 오라 & 행동력 도트
 	var can_act_now := is_current_players_turn and card_data.owner == active_player and (card_data.can_act() or has_active_effect)
 	var momentum_charged := can_act_now and card_data.temp_atk > 0 and card_data.attack_chances > 0
-	var gold_aura := momentum_charged or (has_active_effect and not card_data.can_act())
+	# 황금은 기병 돌격 준비 전용. 일반 행동 가능은 중립 청색, 액티브 가능은 보라 아이콘으로 분리.
+	var gold_aura := momentum_charged
 
 	var aura_sb := StyleBoxFlat.new()
 	aura_sb.bg_color = Color(0, 0, 0, 0)
@@ -366,11 +399,15 @@ func refresh(is_current_players_turn: bool = false, has_active_effect: bool = fa
 		aura_sb.border_color = Color(1.0, 0.78, 0.22, 0.98)
 		aura_sb.shadow_color = Color(1.0, 0.68, 0.16, 0.72)
 	else:
-		aura_sb.border_color = Color(0.28, 0.98, 0.48, 0.95)
-		aura_sb.shadow_color = Color(0.22, 0.95, 0.45, 0.68)
+		aura_sb.border_color = Color(0.62, 0.78, 1.0, 0.92)
+		aura_sb.shadow_color = Color(0.34, 0.58, 0.94, 0.60)
 	aura_sb.shadow_size = 10
 	_aura.add_theme_stylebox_override("panel", aura_sb)
 	_aura.visible = can_act_now
+	if _pulse_tween == null or not _pulse_tween.is_running():
+		_aura.modulate.a = 1.0
+	if _active_ready_icon != null:
+		_active_ready_icon.visible = can_act_now and has_active_effect
 
 	_move_dot.visible = can_act_now and card_data.move_chances > 0
 	var can_atk_dot := can_act_now and card_data.attack_chances > 0 and eff_atk > 0
@@ -413,25 +450,54 @@ func _refresh_status_badges(current_turn: int) -> void:
 	for ch in _status_row.get_children():
 		ch.queue_free()
 
-	var badges: Array[Dictionary] = []
+	# 우상단: 귀환(생존/방어 동적 부여) 배지
+	var has_return := bool(card_data.meta.get("return", false)) or bool(card_data.meta.get("enemy_return", false)) or int(card_data.meta.get("return_for_owner", 0)) > 0
+	if _return_emblem != null:
+		_return_emblem.visible = has_return
+
+	# 하단 테두리: 동적 부여 상태이상만 표시 (천둥 도트 피해, 이동 불가)
+	var has_bottom := false
 	var thunder_turns: int = int(card_data.meta.get("thunder_dot_turns", 0))
 	if thunder_turns > 0:
-		badges.append({"kind": "thunder", "turns": thunder_turns})
+		_status_row.add_child(StatusEmblem.new("thunder", thunder_turns, false, 20.0))
+		has_bottom = true
 
 	var has_immobile := false
 	if current_turn > 0 and current_turn <= int(card_data.immobile_until_turn):
 		var left_turns: int = int(card_data.immobile_until_turn) - current_turn + 1
 		has_immobile = true
-		badges.append({"kind": "immobile", "turns": left_turns, "pop": not _had_immobile_badge})
+		_status_row.add_child(StatusEmblem.new("immobile", left_turns, not _had_immobile_badge, 20.0))
+		has_bottom = true
 	_had_immobile_badge = has_immobile
 
-	if bool(card_data.meta.get("return", false)) or bool(card_data.meta.get("enemy_return", false)) or int(card_data.meta.get("return_for_owner", 0)) > 0:
-		badges.append({"kind": "return", "turns": 0})
+	_status_row.visible = has_bottom
 
-	_status_row.visible = not badges.is_empty()
-	for b in badges:
-		var emblem := StatusEmblem.new(str(b["kind"]), int(b["turns"]), bool(b.get("pop", false)))
-		_status_row.add_child(emblem)
+
+func set_target_marker(role: String, step: int = 0, effect: String = "", shape: String = "") -> void:
+	if _target_marker == null:
+		return
+	_target_marker.set_state(role, step, shape if shape != "" else _marker_shape(effect))
+
+
+static func _marker_shape(effect: String) -> String:
+	if effect in ["damage", "destroy", "sacrifice", "damage_heal"]:
+		return "damage"
+	if effect in ["heal", "buff", "buff_action", "grant", "aura", "switch_track"]:
+		return "buff"
+	if effect in ["summon", "convert", "spawn_meat"]:
+		return "summon"
+	return ""
+
+
+func pulse_actionable() -> void:
+	if _aura == null or not _aura.visible:
+		return
+	if _pulse_tween != null and _pulse_tween.is_valid():
+		_pulse_tween.kill()
+	_aura.modulate.a = 0.35
+	_pulse_tween = create_tween()
+	_pulse_tween.tween_property(_aura, "modulate:a", 1.0, 0.42) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func set_coexist_badge(mode: String, is_flipped: bool) -> void:
@@ -484,6 +550,7 @@ func get_center_global() -> Vector2:
 
 func _on_mouse_entered() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	pulse_actionable()
 	token_hovered.emit(self, true)
 
 
@@ -619,6 +686,122 @@ func play_stat_buff_flash(stat: String, flash_col: Color = Color(1.0, 0.24, 0.24
 	tw.parallel().tween_property(badge, "modulate", Color.WHITE, 0.16)
 
 
+## --- 대상 마커 / 액티브 가능 아이콘 (자체 draw, 이모지 없음) ---
+
+class ActiveReadyIcon extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(20, 20)
+		size = Vector2(20, 20)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+
+	func _draw() -> void:
+		var c := Vector2(10, 10)
+		var violet := Color(0.88, 0.64, 1.0, 0.98)
+		draw_circle(c + Vector2(0, 1), 9.0, Color(0.06, 0.03, 0.10, 0.92))
+		var diamond := PackedVector2Array([
+			c + Vector2(0, -8), c + Vector2(8, 0), c + Vector2(0, 8), c + Vector2(-8, 0),
+		])
+		draw_colored_polygon(diamond, Color(0.30, 0.12, 0.46, 0.96))
+		draw_polyline(diamond, violet, 1.8, true)
+		# 번개: 황금 기병 돌격 화살촉과 형태가 확실히 다르다.
+		var bolt := PackedVector2Array([
+			c + Vector2(2, -5), c + Vector2(-3, 1), c + Vector2(0, 1),
+			c + Vector2(-2, 6), c + Vector2(4, -1), c + Vector2(1, -1),
+		])
+		draw_colored_polygon(bolt, violet)
+
+
+class TargetRingMarker extends Control:
+	var role: String = ""
+	var step: int = 0
+	var effect: String = ""
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+
+	func set_state(p_role: String, p_step: int, p_effect: String = "") -> void:
+		role = p_role
+		step = p_step
+		effect = p_effect
+		visible = p_role != ""
+		queue_redraw()
+
+
+	func _draw() -> void:
+		if role == "" or size.x < 20.0 or size.y < 20.0:
+			return
+		var c := size * 0.5
+		var col := Color(0.32, 0.70, 1.0, 0.98) if role == "ally" else Color(1.0, 0.36, 0.32, 0.98)
+		var rx := size.x * 0.42
+		var ry := size.y * 0.42
+		draw_set_transform(c, 0.0, Vector2(rx / 36.0, ry / 36.0))
+		draw_arc(Vector2.ZERO, 36.0, 0.0, TAU, 32, Color(col.r, col.g, col.b, 0.30), 9.0)
+		draw_arc(Vector2.ZERO, 36.0, 0.0, TAU, 32, col, 4.0)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		# 역할 링 안쪽에 효과 형태를 직접 그린다 (색뿐 아니라 모양도 구분).
+		match effect:
+			"damage":
+				var red := Color(1.0, 0.30, 0.26, 0.98)
+				var dark := Color(0.10, 0.02, 0.02, 0.92)
+				var r := 21.0
+				for seg in [
+					[Vector2(-31, 0), Vector2(-12, 0)], [Vector2(12, 0), Vector2(31, 0)],
+					[Vector2(0, -32), Vector2(0, -13)], [Vector2(0, 13), Vector2(0, 32)],
+				]:
+					draw_line(c + seg[0], c + seg[1], dark, 6.0)
+					draw_line(c + seg[0], c + seg[1], red, 3.4)
+				draw_arc(c, r, 0.0, TAU, 24, dark, 6.0)
+				draw_arc(c, r, 0.0, TAU, 24, red, 2.8)
+				draw_circle(c + Vector2(0, 1), 4.2, dark)
+				draw_circle(c, 3.4, red)
+			"buff":
+				# 적 조준선과 동일한 두께/지름. 색만 아군 초록으로 통일.
+				var green := Color(0.36, 0.96, 0.54, 0.97)
+				var dark := Color(0.02, 0.10, 0.04, 0.92)
+				var r := 21.0
+				for seg in [
+					[Vector2(-31, 0), Vector2(-12, 0)], [Vector2(12, 0), Vector2(31, 0)],
+					[Vector2(0, -32), Vector2(0, -13)], [Vector2(0, 13), Vector2(0, 32)],
+				]:
+					draw_line(c + seg[0], c + seg[1], dark, 6.0)
+					draw_line(c + seg[0], c + seg[1], green, 3.4)
+				draw_arc(c, r, 0.0, TAU, 24, dark, 6.0)
+				draw_arc(c, r, 0.0, TAU, 24, green, 2.8)
+				draw_circle(c + Vector2(0, 1), 4.2, dark)
+				draw_circle(c, 3.4, green)
+			"summon":
+				var ghost := Color(0.80, 0.70, 1.0, 0.97)
+				var dark := Color(0.06, 0.03, 0.12, 0.92)
+				draw_arc(c + Vector2(0, -5), 13.0, PI, TAU, 18, dark, 6.0)
+				draw_line(c + Vector2(-13, -5), c + Vector2(-13, 12), dark, 6.0)
+				draw_line(c + Vector2(13, -5), c + Vector2(13, 12), dark, 6.0)
+				draw_arc(c + Vector2(0, -5), 13.0, PI, TAU, 18, ghost, 3.2)
+				draw_line(c + Vector2(-13, -5), c + Vector2(-13, 12), ghost, 3.2)
+				draw_line(c + Vector2(13, -5), c + Vector2(13, 12), ghost, 3.2)
+				for i in 3:
+					draw_arc(Vector2(c.x - 6.5 + float(i) * 6.5, c.y + 12), 6.5, 0.0, PI, 8, ghost, 2.6)
+				draw_circle(c + Vector2(-4.5, -6), 2.2, Color(0.08, 0.04, 0.14, 0.96))
+				draw_circle(c + Vector2(4.5, -6), 2.2, Color(0.08, 0.04, 0.14, 0.96))
+			_:
+				pass
+
+		if step > 0:
+			var bp := c + Vector2(size.x * 0.34, -size.y * 0.34)
+			draw_circle(bp + Vector2(0, 1), 9.0, Color(0.02, 0.02, 0.03, 0.94))
+			draw_circle(bp, 8.4, col)
+			draw_arc(bp, 8.4, 0.0, TAU, 16, Color(1.0, 1.0, 1.0, 0.88), 1.2)
+			var font := ThemeDB.fallback_font
+			if font != null:
+				var s := str(step)
+				var tw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+				draw_string(font, bp + Vector2(-tw * 0.5, 4.5), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.04, 0.04, 0.05, 1.0))
+
+
 # ============================================================
 # 셀프 드로잉 미니 엠블럼/화살표/크레스트/데칼/행동 보석 클래스
 # ============================================================
@@ -626,16 +809,18 @@ func play_stat_buff_flash(stat: String, flash_col: Color = Color(1.0, 0.24, 0.24
 class StatusEmblem extends Control:
 	var kind: String = "thunder"
 	var turns: int = 0
+	var badge_size: float = 38.0
 	var _t: float = 0.0
 	var _pop: bool = false
 
-	func _init(p_kind: String, p_turns: int, p_pop: bool = false) -> void:
+	func _init(p_kind: String, p_turns: int, p_pop: bool = false, p_size: float = 38.0) -> void:
 		kind = p_kind
 		turns = p_turns
 		_pop = p_pop
-		custom_minimum_size = Vector2(38, 38)
-		size = Vector2(38, 38)
-		pivot_offset = Vector2(19, 19)
+		badge_size = maxf(16.0, p_size)
+		custom_minimum_size = Vector2(badge_size, badge_size)
+		size = Vector2(badge_size, badge_size)
+		pivot_offset = Vector2(badge_size * 0.5, badge_size * 0.5)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _ready() -> void:
@@ -649,6 +834,8 @@ class StatusEmblem extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		var scale_f := badge_size / 38.0
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(scale_f, scale_f))
 		var c := Vector2(19, 19)
 		if kind == "thunder":
 			# 4레이어 번개 배지: 그림자 -> 보라 글로우 -> 금빛 지그재그 본체 -> 흰 코어 + 스파크 3개 + 깜빡임

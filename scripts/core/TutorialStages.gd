@@ -1418,7 +1418,7 @@ static func check_step_completed(engine: GameEngine, stage_idx: int, step_idx: i
 			if step_idx == 0:
 				return _has_own_card_at(engine, 1, "dwarf_maintenance_base", 3, 0)
 			var armor := engine.get_unit_at(3, 1)
-			return armor != null and armor.defense >= 6 and engine.get_building_at(1, 1) == null
+			return armor != null and armor.defense >= 4 and engine.get_building_at(1, 1) == null
 
 		"tut_3_5_dwarf_magic":
 			return engine.get_building_at(0, 2) == null and engine.hands[1].is_empty()

@@ -461,6 +461,151 @@ static func get_active_targets(engine: GameEngine, card_id: int, active_id: Stri
 	return cells
 
 
+const Adapter := preload("res://scripts/core/CardDefinitionAdapter.gd")
+
+
+## 사용 불가 Including 전체 액티브 목록 (읽기 전용).
+## 정의(condition/targets/effect/destructive) + 현재 사용 가능 목록을 합쳐
+## enabled / reason / cost_text 를 붙여 반환한다. 실행 로직은 건드리지 않는다.
+static func get_all_active_specs(engine: GameEngine, card_id: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var found := engine.find_card_on_board(card_id)
+	if found.is_empty():
+		return out
+	var card: CardData = found.get("card")
+	if card == null:
+		return out
+	var definition := Adapter.for_card(card)
+	var enabled: Array[Dictionary] = get_active_specs(engine, card_id)
+	var by_id := {}
+	for sp in enabled:
+		by_id[str(sp.get("id", ""))] = sp
+
+	for raw in definition.get("actives", []):
+		var d: Dictionary = raw
+		var source := str(d.get("source", "board"))
+		if source == "hand":
+			continue
+		var aid := str(d.get("id", ""))
+		var targets: Array = d.get("targets", [])
+		var steps := 0
+		for t in targets:
+			steps = maxi(steps, int((t as Dictionary).get("step", 0)))
+		var raw_effect: Variant = d.get("effect", {})
+		var item := {
+			"id": aid,
+			"label": str(d.get("label", aid)),
+			"steps": steps,
+			"condition": d.get("condition", []),
+			"targets": targets.duplicate(true),
+			"effect": raw_effect.duplicate(true) if typeof(raw_effect) == TYPE_DICTIONARY else {},
+			"destructive": bool(d.get("destructive", false)),
+			"source": source,
+			"enabled": false,
+			"reason": "",
+			"cost_text": _cost_text(d),
+		}
+		if by_id.has(aid):
+			item["label"] = str((by_id[aid] as Dictionary).get("label", item["label"]))
+			item["steps"] = int((by_id[aid] as Dictionary).get("steps", steps))
+			item["enabled"] = true
+		else:
+			item["reason"] = explain_active_disabled(engine, card, aid, found)
+		out.append(item)
+
+	# 정의에 없는 레거시 액티브는 기존 동작을 유지하기 위해 그대로 노출한다.
+	for sp in enabled:
+		var aid := str(sp.get("id", ""))
+		var exists := false
+		for it in out:
+			if str(it.get("id", "")) == aid:
+				exists = true
+				break
+		if not exists:
+			var item := sp.duplicate(true)
+			item["enabled"] = true
+			item["reason"] = ""
+			item["source"] = "legacy"
+			out.append(item)
+	return out
+
+
+static func _cost_text(def: Dictionary) -> String:
+	for t in def.get("targets", []):
+		var filter := str((t as Dictionary).get("filter", ""))
+		if filter == "debris":
+			return "잔해 1 필요"
+		if filter == "meat":
+			return "고기 1 필요"
+	return ""
+
+
+## 순수 조회: 카드/엔진 상태를 변경하지 않고 비활성 사유를 만든다.
+static func explain_active_disabled(engine: GameEngine, card: CardData, aid: String, found: Dictionary) -> String:
+	if card.owner != engine.current_player:
+		return "(상대 턴)"
+	if engine.phase == GameEngine.Phase.DRAW:
+		return "(드로우 단계)"
+	if card.hero_summon_lock_turn == engine.turn_number:
+		return "(소환 턴 불가)"
+	match aid:
+		"switch_track":
+			if card.track_switched_this_turn:
+				return "(이번 턴 사용 완료)"
+			if card.move_chances < 1:
+				return "(행동력 소진)"
+		"nonstop_ram":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if card.unboarded_turn == engine.turn_number:
+				return "(수용 해제 턴 불가)"
+			if card.move_chances < 1:
+				return "(행동력 소진)"
+			if get_active_targets(engine, card.id, aid, 1).is_empty():
+				return "(대상 없음)"
+		"depot_revive":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if engine.get_unit_at(int(found.get("r", -1)), int(found.get("c", -1))) != null:
+				return "(수용 중 불가)"
+			if engine.get_graveyard_trains(card.owner).is_empty():
+				return "(묘지 열차 없음)"
+			return "(잔해 부족)"
+		"maintenance_buff", "fuel_extra_action":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if get_active_targets(engine, card.id, aid, 1).is_empty():
+				return "(잔해 부족)"
+			return "(대상 없음)"
+		"dismantle", "direct_dismantle":
+			if get_active_targets(engine, card.id, aid, 1).is_empty():
+				return "(고기 부족)"
+			return "(대상 없음)"
+		"hook_grab", "temple_momentum_grant", "temple_enemy_return_grant", "entwine_column":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if get_active_targets(engine, card.id, aid, 1).is_empty():
+				return "(대상 없음)"
+		"priest_spirit_summon", "priest_plant_seed", "priest_sun_pulse":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if card.move_chances < 1 or card.attack_chances < 1:
+				return "(행동력 소진)"
+			return "(대상 없음)"
+		"spirit_sacrifice":
+			if card.active_used_this_turn:
+				return "(이번 턴 사용 완료)"
+			if card.hp <= 1:
+				return "(HP 2 이상 필요)"
+			if get_active_targets(engine, card.id, aid, 1).is_empty():
+				return "(대상 없음)"
+		"unboard":
+			return "(수용 중 아님)"
+		"promote":
+			return "(프로모션 조건 미달)"
+	return "(발동 불가)"
+
+
 static func preview_attack_outcome(engine: GameEngine, attacker: CardData, target_r: int, target_c: int) -> Dictionary:
 	var defender := engine.get_card_at(target_r, target_c)
 	if attacker == null or defender == null:

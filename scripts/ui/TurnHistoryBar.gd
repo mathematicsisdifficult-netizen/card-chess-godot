@@ -19,6 +19,7 @@ var _tooltip_panel: PanelContainer
 var _tooltip_label: Label
 
 var _log_panel: PanelContainer
+var _log_backdrop: Control
 var _log_vbox: VBoxContainer
 var _log_scroll: ScrollContainer
 
@@ -72,11 +73,22 @@ func _ready() -> void:
 	_tooltip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tooltip_panel.add_child(_tooltip_label)
 
-	# 턴별 구분선이 포함된 전체 배틀 로그 패널
+	# 턴별 구분선이 포함된 전체 배틀 로그 패널 (팝업 오버레이)
+	_log_backdrop = Control.new()
+	_log_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_log_backdrop.visible = false
+	_log_backdrop.z_index = 479
+	_log_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_log_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed:
+			close_log_popup()
+	)
+
 	_log_panel = PanelContainer.new()
 	_log_panel.visible = false
-	_log_panel.z_index = 450
-	_log_panel.custom_minimum_size = Vector2(290, 460)
+	_log_panel.z_index = 480
+	_log_panel.custom_minimum_size = Vector2(340, 480)
+	_log_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var lsb := StyleBoxFlat.new()
 	lsb.bg_color = Color(0.11, 0.09, 0.07, 0.95)
 	lsb.border_color = Color(0.82, 0.66, 0.32, 0.94)
@@ -102,7 +114,7 @@ func _ready() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.custom_minimum_size = Vector2(26, 24)
-	close_btn.pressed.connect(func() -> void: _log_panel.visible = false)
+	close_btn.pressed.connect(close_log_popup)
 	hdr_row.add_child(close_btn)
 
 	var sep := HSeparator.new()
@@ -120,7 +132,7 @@ func _ready() -> void:
 
 
 func attach_tooltip_to(parent_layer: Control) -> void:
-	for node in [_tooltip_panel, _log_panel]:
+	for node in [_tooltip_panel, _log_backdrop, _log_panel]:
 		if node.get_parent() != null:
 			node.get_parent().remove_child(node)
 		parent_layer.add_child(node)
@@ -199,10 +211,37 @@ func _trim_bar() -> void:
 
 
 func _on_toggle_log_panel() -> void:
-	_log_panel.visible = not _log_panel.visible
+	toggle_log_popup()
+
+
+func toggle_log_popup() -> void:
 	if _log_panel.visible:
+		close_log_popup()
+		return
+	_log_panel.visible = true
+	if _log_backdrop != null:
+		_log_backdrop.visible = true
+	var parent_ctrl := _log_panel.get_parent() as Control
+	if parent_ctrl != null and parent_ctrl.size.x > 10.0 and parent_ctrl.size.y > 10.0:
+		var p_size := parent_ctrl.size
+		var box_w := clampf(p_size.x * 0.34, 320.0, 440.0)
+		var box_h := clampf(p_size.y * 0.72, 380.0, 560.0)
+		_log_panel.size = Vector2(box_w, box_h)
+		_log_panel.position = (p_size - _log_panel.size) * 0.5
+	elif _toggle_btn != null:
 		_log_panel.global_position = _toggle_btn.global_position + Vector2(48, 0)
-		_scroll_log_to_bottom()
+	_scroll_log_to_bottom()
+
+
+func close_log_popup() -> void:
+	if _log_panel != null:
+		_log_panel.visible = false
+	if _log_backdrop != null:
+		_log_backdrop.visible = false
+
+
+func is_log_popup_open() -> bool:
+	return _log_panel != null and _log_panel.visible
 
 
 func _rebuild_bar() -> void:

@@ -5,6 +5,7 @@ const TutorialGuide := preload("res://scripts/core/TutorialGuide.gd")
 const TutorialDemoPlayer := preload("res://scripts/core/TutorialDemoPlayer.gd")
 const MatchCommandScript := preload("res://scripts/core/MatchCommand.gd")
 const NetworkMatchControllerScript := preload("res://scripts/net/NetworkMatchController.gd")
+const TargetStepBarScript := preload("res://scripts/ui/TargetStepBar.gd")
 
 ## 1단계(하스스톤풍 전장 레이아웃 & 드래그/타겟팅 인터랙션) +
 ## 2단계(EventQueuePlayer 기반 비동기 순차 연출) 통합 메인 씬.
@@ -21,6 +22,9 @@ var _board_grid: GridContainer
 var _token_layer: Control
 var _vfx_layer: Control
 var _targeting_arrow: TargetingArrow
+var _target_step_bar: Control
+var _last_pulsed_turn: int = -1
+var _last_pulsed_player: int = -1
 var _theme_layer: Control
 var _board_split_overlay: Control
 var _history_bar: VBoxContainer
@@ -46,7 +50,6 @@ var _grave_btn: Button
 var _speed_btn: Button
 var _mute_btn: Button
 var _settings_modal: ColorRect
-var _active_box: VBoxContainer
 
 # 드로우 턴 전용 오버레이 & 카드 뭉치 3종
 var _draw_overlay: ColorRect
@@ -151,12 +154,39 @@ func _exit_tree() -> void:
 
 
 func _on_viewport_resized() -> void:
+	_update_board_tile_sizes()
 	_player_hand.layout_cards(0.0)
 	_opponent_hand.layout_cards(0.0)
+	_sync_token_positions_after_resize()
+	call_deferred("_sync_token_positions_after_resize")
+
+
+func _sync_token_positions_after_resize() -> void:
 	for tid in _tokens_by_id.keys():
 		var tok: BoardToken = _tokens_by_id[tid]
 		if is_instance_valid(tok) and tok.card_data != null:
 			tok.global_position = _get_token_slot_global_pos(tok.grid_pos.x, tok.grid_pos.y, tok.card_data.category)
+	_sync_board_split_layout()
+
+
+func _update_board_tile_sizes() -> void:
+	if _tiles.is_empty() or _board_grid == null:
+		return
+	var vp_size := size
+	if vp_size.x <= 10.0 or vp_size.y <= 10.0:
+		vp_size = get_viewport_rect().size
+	var avail_w := vp_size.x * 0.62 - 60.0
+	# 상단 단계 바(44px) + 여백을 제외. 최소 크기는 BoardToken(92x100) 이상.
+	var avail_h := vp_size.y * 0.68 - 100.0
+	var tile_h := clampf(floorf(avail_h / float(GameEngine.ROWS)), 104.0, 210.0)
+	var tile_w := clampf(floorf(avail_w / float(GameEngine.COLS)), 96.0, 240.0)
+	tile_w = minf(tile_w, floorf(tile_h * 1.18))
+	tile_h = minf(tile_h, floorf(tile_w * 0.96))
+	var t_size := Vector2(tile_w, tile_h)
+	for row in _tiles:
+		for tile in row:
+			if is_instance_valid(tile):
+				tile.custom_minimum_size = t_size
 
 
 func _start_match() -> void:
@@ -190,6 +220,10 @@ func _start_match() -> void:
 	_pending_hotseat_switch = false
 	_net_pending_request = false
 	_hand_viewer_player = 1
+	_last_pulsed_turn = -1
+	_last_pulsed_player = -1
+	if _target_step_bar != null:
+		_target_step_bar.clear()
 	if _preview_panel != null:
 		_preview_panel.clear_preview()
 	if _overlays != null:
@@ -263,8 +297,12 @@ func _clear_visuals() -> void:
 	_flipped_cells.clear()
 	for r in GameEngine.ROWS:
 		for c in GameEngine.COLS:
-			_tiles[r][c].set_owner_visual(0)
-			_tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
+			var t := get_tile(r, c)
+			if t != null:
+				t.set_owner_visual(0)
+	_clear_tile_targeting()
+	if _target_step_bar != null:
+		_target_step_bar.clear()
 
 
 ## ---------------- 1단계: 하스스톤풍 전장 UI 구성 ----------------
@@ -288,12 +326,12 @@ func _build_battlefield_ui() -> void:
 		bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(bg_tex)
 
-	# 은은한 중앙 테이블 매트
+	# 은은한 우측 전장 테이블 매트
 	var table_mat := Panel.new()
-	table_mat.anchor_left = 0.06
-	table_mat.anchor_right = 0.94
-	table_mat.anchor_top = 0.05
-	table_mat.anchor_bottom = 0.95
+	table_mat.anchor_left = 0.35
+	table_mat.anchor_right = 0.99
+	table_mat.anchor_top = 0.02
+	table_mat.anchor_bottom = 0.98
 	table_mat.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mat_sb := StyleBoxFlat.new()
 	mat_sb.bg_color = Color(0.11, 0.08, 0.07, 0.16)
@@ -308,22 +346,22 @@ func _build_battlefield_ui() -> void:
 	_theme_layer = theme_script.new()
 	add_child(_theme_layer)
 
-	# 2. 상단 상대 핸드 (뒷면 부채꼴)
+	# 2. 상단 상대 핸드 (뒷면 부채꼴, 우측 보드 중앙 축 0.38~0.96 정렬)
 	_opponent_hand = HandView.new()
 	_opponent_hand.is_opponent = true
-	_opponent_hand.max_spread_width = 420.0
-	_opponent_hand.anchor_left = 0.24
-	_opponent_hand.anchor_right = 0.76
+	_opponent_hand.max_spread_width = 520.0
+	_opponent_hand.anchor_left = 0.38
+	_opponent_hand.anchor_right = 0.96
 	_opponent_hand.anchor_top = -0.10
 	_opponent_hand.anchor_bottom = 0.12
 	_opponent_hand.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_opponent_hand)
 
-	# 3. 중앙 4x4 보드 프레임
+	# 3. 우측 대형 4x4 보드 프레임
 	var board_center := CenterContainer.new()
-	board_center.anchor_left = 0.20
-	board_center.anchor_right = 0.80
-	board_center.anchor_top = 0.10
+	board_center.anchor_left = 0.36
+	board_center.anchor_right = 0.98
+	board_center.anchor_top = 0.08
 	board_center.anchor_bottom = 0.76
 	board_center.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(board_center)
@@ -340,11 +378,23 @@ func _build_battlefield_ui() -> void:
 	_board_frame.add_theme_stylebox_override("panel", bf_sb)
 	board_center.add_child(_board_frame)
 
+	var board_stack := VBoxContainer.new()
+	board_stack.add_theme_constant_override("separation", 4)
+	_board_frame.add_child(board_stack)
+
+	# 보드 상단 2단계 안내 바 (항상 같은 자리, 상태 변경 시에만 redraw)
+	_target_step_bar = TargetStepBarScript.new()
+	_target_step_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_target_step_bar.cancel_requested.connect(_on_target_cancel_requested)
+	board_stack.add_child(_target_step_bar)
+
 	_board_grid = GridContainer.new()
 	_board_grid.columns = GameEngine.COLS
+	_board_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_board_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_board_grid.add_theme_constant_override("h_separation", 8)
 	_board_grid.add_theme_constant_override("v_separation", 8)
-	_board_frame.add_child(_board_grid)
+	board_stack.add_child(_board_grid)
 
 	_tiles.clear()
 	for r in GameEngine.ROWS:
@@ -366,6 +416,7 @@ func _build_battlefield_ui() -> void:
 	_board_split_overlay.draw.connect(_draw_board_split_overlay)
 	add_child(_board_split_overlay)
 	_board_frame.item_rect_changed.connect(_sync_board_split_layout)
+	call_deferred("_update_board_tile_sizes")
 	call_deferred("_sync_board_split_layout")
 
 	# 4. 보드 위 기물 레이어 (자유로운 이동/돌진 연출을 위해 보드 위에 별도 레이어 배치)
@@ -375,12 +426,12 @@ func _build_battlefield_ui() -> void:
 	_token_layer.z_index = 40
 	add_child(_token_layer)
 
-	# 5. 하단 플레이어 핸드 (부채꼴)
+	# 5. 하단 플레이어 핸드 (부채꼴, 우측 보드 중앙 축 0.38~0.96 정렬)
 	_player_hand = HandView.new()
 	_player_hand.is_opponent = false
-	_player_hand.max_spread_width = 620.0
-	_player_hand.anchor_left = 0.14
-	_player_hand.anchor_right = 0.86
+	_player_hand.max_spread_width = 640.0
+	_player_hand.anchor_left = 0.38
+	_player_hand.anchor_right = 0.96
 	_player_hand.anchor_top = 0.72
 	_player_hand.anchor_bottom = 1.02
 	_player_hand.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -389,24 +440,20 @@ func _build_battlefield_ui() -> void:
 	_player_hand.card_hovered.connect(_on_hand_card_hovered)
 	add_child(_player_hand)
 
-	# 6. 좌측 HUD (턴, 점령 게이지, 새 게임)
-	_build_left_hud()
+	# 6. 좌측 팝업 상세창 (클릭 시 표시, 평상시 숨김)
+	_build_preview_overlay()
 
-	# 7. 우측 컨트롤 (드로우 더미 3종 + 하스스톤식 턴 종료 버튼)
+	# 7. 우측 하단 미니멀 HUD + 우측 맨 하단 유틸리티 버튼
 	_build_right_controls()
 
 	# 8. 타겟팅 화살표 & VFX 레이어 & 턴 배너
 	_targeting_arrow = TargetingArrow.new()
 	add_child(_targeting_arrow)
 
-	# 2-A) 하스스톤풍 좌측 턴 히스토리 바
+	# 2-A) 턴 히스토리 데이터 백엔드 (상시 바는 숨김, 우측 하단 '로그' 버튼으로 팝업)
 	var hist_script := load("res://scripts/ui/TurnHistoryBar.gd") as GDScript
 	_history_bar = hist_script.new()
-	_history_bar.anchor_left = 0.008
-	_history_bar.anchor_right = 0.048
-	_history_bar.anchor_top = 0.14
-	_history_bar.anchor_bottom = 0.86
-	_history_bar.z_index = 260
+	_history_bar.visible = false
 	add_child(_history_bar)
 	_history_bar.attach_tooltip_to(self)
 
@@ -473,96 +520,27 @@ func _build_battlefield_ui() -> void:
 	_demo_event_player.set_handler(_demo_player.handle_event)
 
 
-func _build_left_hud() -> void:
-	# 좌측 상단: 확대창 (카드 확대 + 키워드 실시간 시연)
+func _build_preview_overlay() -> void:
+	# 좌측 고정. 실제 폭/드로어 여부는 _apply_preview_layout()에서 px clamp 적용.
 	_preview_panel = CardPreviewPanel.new()
-	_preview_panel.anchor_left = 0.012
-	_preview_panel.anchor_right = 0.198
-	_preview_panel.anchor_top = 0.03
-	_preview_panel.anchor_bottom = 0.63
+	_preview_panel.anchor_left = 0.01
+	_preview_panel.anchor_right = 0.34
+	_preview_panel.anchor_top = 0.02
+	_preview_panel.anchor_bottom = 0.79
+	_preview_panel.z_index = 280
+	_preview_panel.visible = true
+	_preview_panel.active_skill_pressed.connect(func(cid: int, aid: String, steps: int) -> void:
+		if _input_ctrl != null:
+			_input_ctrl.on_active_button_pressed(cid, aid, steps)
+	)
+	_preview_panel.active_skill_hovered.connect(func(cid: int, aid: String, is_hovering: bool) -> void:
+		if _input_ctrl != null:
+			_input_ctrl.on_active_skill_hovered(cid, aid, is_hovering)
+	)
+	_preview_panel.flip_coexist_pressed.connect(func(cell: Vector2i) -> void:
+		_flip_coexist_cell(cell)
+	)
 	add_child(_preview_panel)
-
-	# 좌측 하단: 턴 + 점령 게이지 바 + 종족 선택 / 항복
-	var hud := PanelContainer.new()
-	hud.anchor_left = 0.012
-	hud.anchor_right = 0.198
-	hud.anchor_top = 0.65
-	hud.anchor_bottom = 0.97
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.14, 0.10, 0.08, 0.94)
-	sb.border_color = Color(0.64, 0.50, 0.28)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(12)
-	sb.set_content_margin_all(10)
-	hud.add_theme_stylebox_override("panel", sb)
-	add_child(hud)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 5)
-	hud.add_child(vbox)
-
-	_turn_label = Label.new()
-	_turn_label.text = "턴 1 — 내 턴"
-	_turn_label.add_theme_font_size_override("font_size", 14)
-	_turn_label.add_theme_color_override("font_color", Color(0.98, 0.86, 0.52))
-	vbox.add_child(_turn_label)
-
-	_phase_hint_label = Label.new()
-	_phase_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_phase_hint_label.add_theme_font_size_override("font_size", 10)
-	_phase_hint_label.add_theme_color_override("font_color", Color(0.84, 0.90, 0.76))
-	_phase_hint_label.text = "우측 드로우 더미에서 1장을 뽑으세요."
-	vbox.add_child(_phase_hint_label)
-
-	_p1_score_label = Label.new()
-	_p1_score_label.text = "P1 (나) 점령: 0 / 9"
-	_p1_score_label.add_theme_font_size_override("font_size", 11)
-	_p1_score_label.add_theme_color_override("font_color", Color(0.50, 0.82, 1.0))
-	vbox.add_child(_p1_score_label)
-
-	_p1_capture_bar = _make_capture_bar(Color(0.24, 0.62, 0.96))
-	vbox.add_child(_p1_capture_bar)
-
-	_p2_score_label = Label.new()
-	_p2_score_label.text = "P2 (AI) 점령: 0 / 9"
-	_p2_score_label.add_theme_font_size_override("font_size", 11)
-	_p2_score_label.add_theme_color_override("font_color", Color(1.0, 0.54, 0.46))
-	vbox.add_child(_p2_score_label)
-
-	_p2_capture_bar = _make_capture_bar(Color(0.90, 0.30, 0.26))
-	vbox.add_child(_p2_capture_bar)
-
-	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 6)
-	vbox.add_child(btn_row)
-
-	_new_game_btn = Button.new()
-	_new_game_btn.text = "새 게임"
-	_new_game_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_new_game_btn.custom_minimum_size = Vector2(0, 30)
-	_new_game_btn.pressed.connect(_open_race_modal)
-	btn_row.add_child(_new_game_btn)
-
-	_surrender_btn = Button.new()
-	_surrender_btn.text = "항복"
-	_surrender_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_surrender_btn.custom_minimum_size = Vector2(0, 30)
-	_surrender_btn.modulate = Color(1.0, 0.62, 0.58)
-	_surrender_btn.pressed.connect(_on_surrender_pressed)
-	btn_row.add_child(_surrender_btn)
-
-	var lobby_btn := Button.new()
-	lobby_btn.text = "로비로"
-	lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lobby_btn.custom_minimum_size = Vector2(0, 30)
-	lobby_btn.pressed.connect(_go_to_lobby)
-	btn_row.add_child(lobby_btn)
-
-	_grave_btn = Button.new()
-	_grave_btn.text = "묘지 (0 / 0)"
-	_grave_btn.custom_minimum_size = Vector2(0, 28)
-	_grave_btn.pressed.connect(_open_graveyard_modal)
-	vbox.add_child(_grave_btn)
 
 
 func _make_capture_bar(fill_col: Color) -> ProgressBar:
@@ -586,63 +564,180 @@ func _make_capture_bar(fill_col: Color) -> ProgressBar:
 
 
 func _build_right_controls() -> void:
-	var panel := VBoxContainer.new()
-	panel.anchor_left = 0.81
-	panel.anchor_right = 0.98
-	panel.anchor_top = 0.16
-	panel.anchor_bottom = 0.76
-	panel.alignment = BoxContainer.ALIGNMENT_CENTER
-	panel.add_theme_constant_override("separation", 12)
-	add_child(panel)
+	# 좌측 하단 통합 HUD + 유틸리티 버튼 컨테이너 (0.01~0.34, 0.80~0.985)
+	var left_bottom_root := VBoxContainer.new()
+	left_bottom_root.anchor_left = 0.01
+	left_bottom_root.anchor_right = 0.34
+	left_bottom_root.anchor_top = 0.80
+	left_bottom_root.anchor_bottom = 0.985
+	left_bottom_root.add_theme_constant_override("separation", 4)
+	add_child(left_bottom_root)
 
-	# 6-1단계: 선택된 기물의 액티브 효과 버튼 컨테이너
-	_active_box = VBoxContainer.new()
-	_active_box.add_theme_constant_override("separation", 6)
-	panel.add_child(_active_box)
+	# 1) 핵심 전투 진행 HUD (턴 표시, 단계 안내, P1/P2 점령 칸수, 턴 종료 버튼)
+	var hud := PanelContainer.new()
+	hud.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.10, 0.08, 0.94)
+	sb.border_color = Color(0.64, 0.50, 0.28)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.set_content_margin_all(7)
+	hud.add_theme_stylebox_override("panel", sb)
+	left_bottom_root.add_child(hud)
 
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 20)
-	panel.add_child(spacer)
+	var hud_hbox := HBoxContainer.new()
+	hud_hbox.add_theme_constant_override("separation", 8)
+	hud.add_child(hud_hbox)
 
-	# 하스스톤식 턴 종료 버튼
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 2)
+	hud_hbox.add_child(vbox)
+
+	# 1) 현재 턴 표시 & 단계 안내
+	_turn_label = Label.new()
+	_turn_label.text = "턴 1 — 내 턴"
+	_turn_label.add_theme_font_size_override("font_size", 13)
+	_turn_label.add_theme_color_override("font_color", Color(0.98, 0.86, 0.52))
+	vbox.add_child(_turn_label)
+
+	_phase_hint_label = Label.new()
+	_phase_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_phase_hint_label.add_theme_font_size_override("font_size", 10)
+	_phase_hint_label.add_theme_color_override("font_color", Color(0.84, 0.90, 0.76))
+	_phase_hint_label.text = "드로우 더미에서 1장을 뽑으세요."
+	vbox.add_child(_phase_hint_label)
+
+	# 2) P1 / P2 점령 칸수 및 게이지 바
+	_p1_score_label = Label.new()
+	_p1_score_label.text = "P1 (나) 점령: 0 / 9"
+	_p1_score_label.add_theme_font_size_override("font_size", 10)
+	_p1_score_label.add_theme_color_override("font_color", Color(0.50, 0.82, 1.0))
+	vbox.add_child(_p1_score_label)
+
+	_p1_capture_bar = _make_capture_bar(Color(0.24, 0.62, 0.96))
+	_p1_capture_bar.custom_minimum_size = Vector2(0, 6)
+	vbox.add_child(_p1_capture_bar)
+
+	_p2_score_label = Label.new()
+	_p2_score_label.text = "P2 (AI) 점령: 0 / 9"
+	_p2_score_label.add_theme_font_size_override("font_size", 10)
+	_p2_score_label.add_theme_color_override("font_color", Color(1.0, 0.54, 0.46))
+	vbox.add_child(_p2_score_label)
+
+	_p2_capture_bar = _make_capture_bar(Color(0.90, 0.30, 0.26))
+	_p2_capture_bar.custom_minimum_size = Vector2(0, 6)
+	vbox.add_child(_p2_capture_bar)
+
+	# 3) 하스스톤식 턴 종료 메인 버튼 (HUD 우측에 큼직하게 배치)
+	var end_turn_box := VBoxContainer.new()
+	end_turn_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	hud_hbox.add_child(end_turn_box)
+
 	_end_turn_btn = Button.new()
 	_end_turn_btn.text = "턴 종료"
-	_end_turn_btn.custom_minimum_size = Vector2(0, 62)
-	_end_turn_btn.add_theme_font_size_override("font_size", 18)
+	_end_turn_btn.custom_minimum_size = Vector2(104, 52)
+	_end_turn_btn.add_theme_font_size_override("font_size", 15)
 	_end_turn_btn.pressed.connect(_on_end_turn_pressed)
-	panel.add_child(_end_turn_btn)
+	end_turn_box.add_child(_end_turn_btn)
 
-	# 5단계: 배속(1x/2x) & 음소거 토글
-	var util_row := HBoxContainer.new()
-	util_row.add_theme_constant_override("separation", 6)
-	panel.add_child(util_row)
+	# 4) 좌측 맨 하단 유틸리티 소형 버튼 묶음 (항복 / 묘지 / 로그 / 새 게임 / 로비 / 배속 / 음소거 / 설정)
+	var util_panel := PanelContainer.new()
+	util_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var util_sb := StyleBoxFlat.new()
+	util_sb.bg_color = Color(0.12, 0.09, 0.08, 0.92)
+	util_sb.border_color = Color(0.50, 0.40, 0.24, 0.85)
+	util_sb.set_border_width_all(1)
+	util_sb.set_corner_radius_all(10)
+	util_sb.set_content_margin_all(4)
+	util_panel.add_theme_stylebox_override("panel", util_sb)
+	left_bottom_root.add_child(util_panel)
+
+	var util_vbox := VBoxContainer.new()
+	util_vbox.add_theme_constant_override("separation", 3)
+	util_panel.add_child(util_vbox)
+
+	var util_row1 := HBoxContainer.new()
+	util_row1.add_theme_constant_override("separation", 4)
+	util_vbox.add_child(util_row1)
+
+	_surrender_btn = Button.new()
+	_surrender_btn.text = "항복"
+	_surrender_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_surrender_btn.custom_minimum_size = Vector2(0, 22)
+	_surrender_btn.add_theme_font_size_override("font_size", 10)
+	_surrender_btn.modulate = Color(1.0, 0.62, 0.58)
+	_surrender_btn.pressed.connect(_on_surrender_pressed)
+	util_row1.add_child(_surrender_btn)
+
+	_grave_btn = Button.new()
+	_grave_btn.text = "묘지 (0/0)"
+	_grave_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grave_btn.custom_minimum_size = Vector2(0, 22)
+	_grave_btn.add_theme_font_size_override("font_size", 10)
+	_grave_btn.pressed.connect(_open_graveyard_modal)
+	util_row1.add_child(_grave_btn)
+
+	var log_btn := Button.new()
+	log_btn.text = "로그"
+	log_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	log_btn.custom_minimum_size = Vector2(0, 22)
+	log_btn.add_theme_font_size_override("font_size", 10)
+	log_btn.pressed.connect(func() -> void:
+		if _history_bar != null:
+			_history_bar.toggle_log_popup()
+	)
+	util_row1.add_child(log_btn)
+
+	_new_game_btn = Button.new()
+	_new_game_btn.text = "새 게임"
+	_new_game_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_new_game_btn.custom_minimum_size = Vector2(0, 22)
+	_new_game_btn.add_theme_font_size_override("font_size", 10)
+	_new_game_btn.pressed.connect(_open_race_modal)
+	util_row1.add_child(_new_game_btn)
+
+	var util_row2 := HBoxContainer.new()
+	util_row2.add_theme_constant_override("separation", 4)
+	util_vbox.add_child(util_row2)
+
+	var lobby_btn := Button.new()
+	lobby_btn.text = "로비"
+	lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_btn.custom_minimum_size = Vector2(0, 22)
+	lobby_btn.add_theme_font_size_override("font_size", 10)
+	lobby_btn.pressed.connect(_go_to_lobby)
+	util_row2.add_child(lobby_btn)
 
 	_speed_btn = Button.new()
 	_speed_btn.text = "속도 1x"
 	_speed_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_speed_btn.custom_minimum_size = Vector2(0, 34)
+	_speed_btn.custom_minimum_size = Vector2(0, 22)
+	_speed_btn.add_theme_font_size_override("font_size", 10)
 	_speed_btn.pressed.connect(_on_speed_toggled)
-	util_row.add_child(_speed_btn)
+	util_row2.add_child(_speed_btn)
 
 	_mute_btn = Button.new()
 	_mute_btn.text = "소리 ON"
 	_mute_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mute_btn.custom_minimum_size = Vector2(0, 34)
+	_mute_btn.custom_minimum_size = Vector2(0, 22)
+	_mute_btn.add_theme_font_size_override("font_size", 10)
 	_mute_btn.pressed.connect(_on_mute_toggled)
-	util_row.add_child(_mute_btn)
+	util_row2.add_child(_mute_btn)
 
 	var gear_btn := Button.new()
 	gear_btn.text = ""
 	gear_btn.tooltip_text = "환경 설정"
-	gear_btn.custom_minimum_size = Vector2(36, 34)
+	gear_btn.custom_minimum_size = Vector2(28, 22)
 	var gear_decal := SettingsGearDecal.new()
-	gear_decal.position = Vector2(6, 5)
+	gear_decal.position = Vector2(2, -1)
 	gear_btn.add_child(gear_decal)
 	gear_btn.pressed.connect(func() -> void:
 		if _settings_modal != null:
 			_settings_modal.open_modal()
 	)
-	util_row.add_child(gear_btn)
+	util_row2.add_child(gear_btn)
 
 	var sm_script := load("res://scripts/ui/SettingsModal.gd") as GDScript
 	_settings_modal = sm_script.new()
@@ -1045,10 +1140,7 @@ func _play_tutorial_demo(from_cursor: int = 0) -> void:
 	if _opponent_hand != null:
 		_opponent_hand.visible = true
 
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			if _tiles.size() > r and _tiles[r].size() > c:
-				_tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
+	_clear_tile_targeting()
 	if _overlays != null:
 		_overlays.hide_tutorial_demo_banner()
 	_tutorial_demo_active = false
@@ -1066,13 +1158,14 @@ func _apply_tutorial_demo_cue(cue: Dictionary) -> void:
 		"cells":
 			var cells: Array = cue.get("cells", [])
 			var is_red := str(cue.get("color", "green")) in ["red", "orange"]
-			var h := BoardTile.Highlight.ATTACK if is_red else BoardTile.Highlight.PLAY_OR_MOVE
+			var h: int = BoardTile.Highlight.ATTACK if is_red else BoardTile.Highlight.MOVE
 			for r in GameEngine.ROWS:
 				for c in GameEngine.COLS:
 					var tile := get_tile(r, c)
 					if tile != null:
 						var pos := Vector2i(r, c)
 						tile.set_highlight(h if cells.has(pos) else BoardTile.Highlight.NONE)
+						tile.set_role_ring("", 0)
 		"token":
 			var cid := str(cue.get("card_id", ""))
 			var from_pos := TutorialGuide._to_vec2i(cue.get("from", Vector2i(-1, -1)))
@@ -1096,7 +1189,7 @@ func _apply_tutorial_demo_cue(cue: Dictionary) -> void:
 			var pips: Array = cue.get("pips", ["move", "attack"])
 			for tid in _tokens_by_id.keys():
 				var tok: BoardToken = _tokens_by_id[tid]
-				if is_instance_valid(tok) and tok.card_data != null and tok.card_data.owner == 1:
+				if is_instance_valid(tok) and tok.card_data != null and tok.card_data.owner == _active_human_player():
 					tok.set_tutorial_pip_highlight(pips)
 
 
@@ -1222,10 +1315,12 @@ func _dur(base_sec: float) -> float:
 func _on_hand_card_hovered(card_view: CardView, is_hovering: bool) -> void:
 	if _preview_panel == null:
 		return
-	if is_hovering and is_instance_valid(card_view):
+	if _input_ctrl != null and (_input_ctrl._drag_mode != _input_ctrl.DragMode.NONE or _input_ctrl.is_pending_target()):
+		return
+	if is_hovering and is_instance_valid(card_view) and card_view.card_data != null:
 		_preview_panel.show_card(card_view.card_data, false)
-	else:
-		_preview_panel.clear_preview()
+	elif not is_hovering:
+		_restore_or_clear_preview()
 
 
 func _on_hand_card_drag_started(card_view: CardView) -> void:
@@ -2001,17 +2096,56 @@ func _collect_runtime_keywords_for_card(card: CardData) -> Array[String]:
 func _on_token_hovered(token: BoardToken, is_hovering: bool) -> void:
 	if _preview_panel == null:
 		return
+	if _input_ctrl != null and _input_ctrl.is_pending_target():
+		# 토큰이 칸을 덮어도 최종 단계 결과 배지/호버 강조가 동작하게 전달
+		_input_ctrl.on_tile_hovered(token.grid_pos, is_hovering)
+		return
+	if _input_ctrl != null and _input_ctrl._drag_mode != _input_ctrl.DragMode.NONE:
+		return
 	if is_hovering and is_instance_valid(token) and token.card_data != null:
-		var r := token.grid_pos.x
-		var c := token.grid_pos.y
-		var co_mode := engine.get_coexist_mode(r, c)
-		var partner: CardData = null
-		if co_mode != "":
-			partner = engine.get_building_at(r, c) if token.card_data.category == CardData.Category.UNIT else engine.get_unit_at(r, c)
-		var runtime_kws := _collect_runtime_keywords_for_card(token.card_data)
-		_preview_panel.show_card(token.card_data, true, partner, co_mode, runtime_kws, engine.turn_number)
-	else:
-		_preview_panel.clear_preview()
+		_show_card_in_preview(token.card_data, token.grid_pos)
+	elif not is_hovering:
+		_restore_or_clear_preview()
+
+
+func _show_card_in_preview(card: CardData, cell: Vector2i) -> void:
+	if _preview_panel == null or card == null:
+		return
+	var co_mode := engine.get_coexist_mode(cell.x, cell.y)
+	var partner: CardData = null
+	if co_mode != "":
+		partner = engine.get_building_at(cell.x, cell.y) if card.category == CardData.Category.UNIT else engine.get_unit_at(cell.x, cell.y)
+	var runtime_kws := _collect_runtime_keywords_for_card(card)
+	var can_move_now := not engine.get_valid_moves(card.id).is_empty()
+	var can_attack_now := not engine.get_valid_attacks(card.id).is_empty()
+	var active_states: Array[Dictionary] = _input_ctrl.build_preview_active_states(card) if _input_ctrl != null else []
+	var coexist_cell := cell if co_mode != "" else Vector2i(-1, -1)
+	_preview_panel.show_card(
+		card,
+		true,
+		partner,
+		co_mode,
+		runtime_kws,
+		engine.turn_number,
+		can_move_now,
+		can_attack_now,
+		active_states,
+		coexist_cell
+	)
+
+
+func _restore_or_clear_preview() -> void:
+	if _preview_panel == null:
+		return
+	if _input_ctrl != null and _input_ctrl.selected_token_id > 0:
+		var found := engine.find_card_on_board(_input_ctrl.selected_token_id)
+		if not found.is_empty():
+			var sel_card: CardData = found["card"]
+			var cell := Vector2i(int(found["r"]), int(found["c"]))
+			_show_card_in_preview(sel_card, cell)
+			return
+		_input_ctrl.selected_token_id = -1
+	_preview_panel.clear_preview()
 
 
 func _build_race_select_modal() -> void:
@@ -2196,21 +2330,21 @@ func _refresh_tutorial_focus() -> void:
 	var legacy_cells: Array = step_data.get("focus_cells", [])
 	for r in GameEngine.ROWS:
 		for c in GameEngine.COLS:
-			if _tiles.size() > r and _tiles[r].size() > c:
-				var pos := Vector2i(r, c)
-				var h := BoardTile.Highlight.NONE
-				if attack_cells.has(pos):
-					h = BoardTile.Highlight.ATTACK
-				elif move_cells.has(pos) or legacy_cells.has(pos):
-					h = BoardTile.Highlight.PLAY_OR_MOVE
-				var t := get_tile(r, c)
-				if t != null:
-					t.set_highlight(h)
+			var pos := Vector2i(r, c)
+			var h: int = BoardTile.Highlight.NONE
+			if attack_cells.has(pos):
+				h = BoardTile.Highlight.ATTACK
+			elif move_cells.has(pos) or legacy_cells.has(pos):
+				h = BoardTile.Highlight.MOVE
+			var t := get_tile(r, c)
+			if t != null:
+				t.set_highlight(h)
+				t.set_role_ring("", 0)
 	var pips: Array = step_data.get("highlight_pips", [])
 	for tid in _tokens_by_id.keys():
 		var tok: BoardToken = _tokens_by_id[tid]
 		if is_instance_valid(tok) and tok.card_data != null:
-			var should_highlight := (tok.card_data.owner == 1) and not pips.is_empty()
+			var should_highlight := (tok.card_data.owner == _active_human_player()) and not pips.is_empty()
 			tok.set_tutorial_pip_highlight(pips if should_highlight else [])
 
 
@@ -2352,6 +2486,11 @@ func _sync_all_board_visuals() -> void:
 
 	var ap := _active_human_player()
 	var is_active_turn := engine.current_player == ap and engine.phase == GameEngine.Phase.PLAY and not engine.is_game_over and not _waiting_hotseat_confirm
+	# 맥동은 턴/플레이어가 바뀐 직후에만 1회. 상시 _process 맥동은 사용하지 않는다.
+	var pulse_on_turn_start := is_active_turn and (_last_pulsed_turn != engine.turn_number or _last_pulsed_player != ap)
+	if pulse_on_turn_start:
+		_last_pulsed_turn = engine.turn_number
+		_last_pulsed_player = ap
 	for tid in _tokens_by_id.keys():
 		var tok: BoardToken = _tokens_by_id[tid]
 		if is_instance_valid(tok) and tok.card_data != null:
@@ -2374,6 +2513,8 @@ func _sync_all_board_visuals() -> void:
 					has_act = not engine.get_active_specs(housed_u.id).is_empty()
 			var eff_spd := engine.get_effective_speed(tok.card_data, r, c) if tok.card_data.is_train() else -1
 			tok.refresh(is_active_turn, has_act, ap, eff_spd, engine.turn_number)
+			if pulse_on_turn_start:
+				tok.pulse_actionable()
 			var is_flipped: bool = bool(_flipped_cells.get(Vector2i(r, c), false))
 			tok.set_coexist_badge(co_mode, is_flipped)
 			var partner_c: CardData = null
@@ -2459,9 +2600,7 @@ func _flip_coexist_cell(cell: Vector2i) -> void:
 	var new_tok: BoardToken = _tokens_by_id.get(new_front.id) if new_front != null else null
 	if is_instance_valid(new_tok):
 		await new_tok.play_flip_in()
-		var partner := engine.get_building_at(cell.x, cell.y) if new_front.category == CardData.Category.UNIT else engine.get_unit_at(cell.x, cell.y)
-		var runtime_kws := _collect_runtime_keywords_for_card(new_front)
-		_preview_panel.show_card(new_front, true, partner, engine.get_coexist_mode(cell.x, cell.y), runtime_kws, engine.turn_number)
+		_show_card_in_preview(new_front, cell)
 
 
 func _update_deck_counts() -> void:
@@ -2478,8 +2617,8 @@ func _update_deck_counts() -> void:
 
 func _build_beam_picker_ui() -> void:
 	_beam_picker_panel = PanelContainer.new()
-	_beam_picker_panel.anchor_left = 0.24
-	_beam_picker_panel.anchor_right = 0.76
+	_beam_picker_panel.anchor_left = 0.38
+	_beam_picker_panel.anchor_right = 0.96
 	_beam_picker_panel.anchor_top = 0.015
 	_beam_picker_panel.anchor_bottom = 0.015
 	_beam_picker_panel.offset_bottom = 96.0
@@ -2538,22 +2677,31 @@ func _build_beam_picker_ui() -> void:
 
 func _highlight_beam_preview(axis: String, index: int) -> void:
 	_clear_beam_preview()
+	var viewer := _active_human_player()
+	var cells: Array[Vector2i] = []
 	if axis == "row":
 		for c in GameEngine.COLS:
-			var t := get_tile(index, c)
-			if t != null:
-				t.set_highlight(BoardTile.Highlight.ATTACK)
+			cells.append(Vector2i(index, c))
 	else:
 		for r in GameEngine.ROWS:
-			var t := get_tile(r, index)
-			if t != null:
-				t.set_highlight(BoardTile.Highlight.ATTACK)
+			cells.append(Vector2i(r, index))
+	for cell in cells:
+		var t := get_tile(cell.x, cell.y)
+		if t == null:
+			continue
+		var card := engine.get_card_at(cell.x, cell.y)
+		if card == null:
+			t.set_highlight(BoardTile.Highlight.MOVE)
+		elif card.owner == viewer:
+			t.set_highlight(BoardTile.Highlight.HEAL_BUFF)
+			t.set_role_ring("ally", 0)
+		else:
+			t.set_highlight(BoardTile.Highlight.ATTACK)
+			t.set_role_ring("enemy", 0)
 
 
 func _clear_beam_preview() -> void:
-	for r in GameEngine.ROWS:
-		for c in GameEngine.COLS:
-			_tiles[r][c].set_highlight(BoardTile.Highlight.NONE)
+	_clear_tile_targeting()
 
 
 func _on_beam_line_selected(axis: String, index: int) -> void:
@@ -2567,6 +2715,50 @@ func _on_beam_line_selected(axis: String, index: int) -> void:
 		event_player.enqueue(evs)
 	else:
 		_refresh_controls_state()
+
+
+## --- 2단계 대상 안내 바 / 타일 targeting 상태 정리 ---
+
+func _sync_target_step_bar() -> void:
+	if _target_step_bar == null or _input_ctrl == null:
+		return
+	var spec: Dictionary = _input_ctrl.get_pending_target_spec()
+	if spec.is_empty():
+		_target_step_bar.clear()
+		return
+	var steps_data: Array = spec.get("steps_data", [])
+	if steps_data.is_empty():
+		_target_step_bar.clear()
+		return
+	_target_step_bar.update_steps(steps_data, int(spec.get("step", 1)), spec.get("completed_steps", []))
+
+
+func _on_target_cancel_requested() -> void:
+	if _input_ctrl != null:
+		_input_ctrl.cancel_all()
+		_input_ctrl.selected_token_id = -1
+	if _preview_panel != null:
+		_preview_panel.clear_preview()
+	if _target_step_bar != null:
+		_target_step_bar.clear()
+	_refresh_controls_state()
+
+
+func _clear_tile_targeting() -> void:
+	for r in GameEngine.ROWS:
+		for c in GameEngine.COLS:
+			var t := get_tile(r, c)
+			if t == null:
+				continue
+			t.set_highlight(BoardTile.Highlight.NONE)
+			t.set_attack_range_preview(false)
+			t.set_role_ring("", 0)
+			t.set_source_marker(false)
+			t.set_hover_emphasis(false)
+	for tid in _tokens_by_id.keys():
+		var tok: BoardToken = _tokens_by_id[tid]
+		if is_instance_valid(tok):
+			tok.set_target_marker("", 0, "")
 
 
 func _refresh_controls_state() -> void:
@@ -2586,7 +2778,7 @@ func _refresh_controls_state() -> void:
 	if _surrender_btn != null:
 		_surrender_btn.disabled = engine.is_game_over or event_player.is_playing or _net_pending_request
 	if _grave_btn != null:
-		_grave_btn.text = "묘지 (%d / %d)" % [engine.graveyard[1].size(), engine.graveyard[2].size()]
+		_grave_btn.text = "묘지 (%d/%d)" % [engine.graveyard[1].size(), engine.graveyard[2].size()]
 
 	_player_hand.update_playability(is_play)
 
@@ -2608,6 +2800,8 @@ func _refresh_controls_state() -> void:
 			_phase_hint_label.text = "양쪽 덱 소진! 이번 턴 종료 시 점령 칸 비교로 게임 종료"
 		else:
 			_phase_hint_label.text = "플레이 페이즈: 카드를 보드로 드래그하거나 기물을 드래그해 이동/공격하세요."
+
+	_sync_target_step_bar()
 
 
 func _show_banner(text: String, hold_sec: float) -> void:

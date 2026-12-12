@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "definitions": {
+    "orc_double_blade": {
+      "passives": [
+        { "id": "slaughter", "condition": "on_kill", "effect": { "type": "spawn_meat", "role": "enemy", "filter": "unit" } },
+        { "id": "on_kill_gain_attack_chance", "condition": ["on_kill", "once_per_turn"], "effect": { "type": "buff_action", "stat": "attack_chances", "amount": 1, "target": "self" } }
+      ],
+      "actives": [],
+      "keywords": ["도살"]
+    },
+    "orc_wolf_hunter": {
+      "passives": [
+        { "id": "momentum", "condition": "on_move", "effect": { "type": "buff", "stat": "atk", "amount": 2, "target": "self", "scope": "turn" } },
+        { "id": "slaughter", "condition": "on_kill", "effect": { "type": "spawn_meat", "role": "enemy", "filter": "unit" } }
+      ],
+      "actives": [],
+      "keywords": ["도살", "기동"]
+    },
+    "orc_hook_thrower": {
+      "passives": [
+        { "id": "slaughter", "condition": "on_kill", "effect": { "type": "spawn_meat", "role": "enemy", "filter": "unit" } }
+      ],
+      "actives": [
+        {
+          "id": "hook_grab", "label": "그랩(적 당기기)", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "free"],
+          "targets": [
+            { "step": 1, "role": "enemy", "filter": "line", "count": 1 },
+            { "step": 2, "role": "empty", "filter": "line", "count": 1 }
+          ],
+          "effect": { "type": "move" }, "destructive": false
+        }
+      ],
+      "keywords": ["도살", "그랩"]
+    },
+    "orc_wolf_butcher": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "dismantle", "label": "해체(ATK+)", "source": "board",
+          "condition": ["ally_turn", "free"],
+          "targets": [
+            { "step": 1, "role": "ally", "filter": "meat", "count": 1 },
+            { "step": 2, "role": "unit", "filter": "ally_no_satiety", "count": 1 }
+          ],
+          "effect": { "type": "buff", "stat": "atk", "source": "sacrifice_hp" }, "destructive": true
+        }
+      ],
+      "keywords": ["해체"]
+    },
+    "orc_pig_butcher": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "dismantle", "label": "해체(최대HP+)", "source": "board",
+          "condition": ["ally_turn", "free"],
+          "targets": [
+            { "step": 1, "role": "ally", "filter": "meat", "count": 1 },
+            { "step": 2, "role": "unit", "filter": "ally_no_satiety", "count": 1 }
+          ],
+          "effect": { "type": "buff", "stat": "max_hp", "source": "sacrifice_hp" }, "destructive": true
+        }
+      ],
+      "keywords": ["해체"]
+    },
+    "orc_orc_butcher": {
+      "passives": [
+        { "id": "slaughter_on_ally_death", "condition": "on_ally_death", "effect": { "type": "spawn_meat", "role": "ally", "filter": "unit" } }
+      ],
+      "actives": [],
+      "keywords": ["도살"]
+    },
+    "orc_gutting": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "destroy_damaged_unit", "label": "내장 손질", "source": "hand",
+          "condition": ["ally_turn", "free"],
+          "targets": [{ "step": 1, "role": "enemy", "filter": "damaged_unit", "count": 1 }],
+          "effect": { "type": "destroy" }, "destructive": true
+        }
+      ],
+      "keywords": []
+    },
+    "orc_bone_and_flesh": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "slaughter_grant", "label": "뼈와 살", "source": "hand",
+          "condition": ["ally_turn", "free"],
+          "targets": [
+            { "step": 1, "role": "enemy", "filter": "damaged_unit", "count": 1 },
+            { "step": 2, "role": "ally", "filter": "unit", "count": 1 }
+          ],
+          "effect": { "type": "buff", "stat": "atk", "source": "target_innate_hp" }, "destructive": true
+        }
+      ],
+      "keywords": ["도살"]
+    },
+    "orc_trap": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "summon_trap", "label": "덫 설치", "source": "hand",
+          "condition": ["ally_turn", "free"],
+          "targets": [{ "step": 1, "role": "empty", "filter": "any", "count": 1 }],
+          "effect": { "type": "summon", "spawn": "trap" }, "destructive": false
+        },
+        {
+          "id": "trap_retaliation_kill", "label": "반격 처치", "source": "token",
+          "condition": "on_destroyed_by_combat",
+          "targets": [{ "step": 1, "role": "enemy", "filter": "attacker", "count": 1 }],
+          "effect": { "type": "destroy" }, "destructive": true
+        }
+      ],
+      "keywords": []
+    },
+    "orc_hook_butcher": {
+      "passives": [
+        { "id": "hero", "condition": "always", "effect": { "type": "aura", "scope": "self" } },
+        { "id": "direct_dismantle_aura", "condition": "always", "effect": { "type": "grant", "flag": "direct_dismantle", "role": "ally" } },
+        { "id": "slaughter", "condition": "on_kill", "effect": { "type": "spawn_meat", "role": "enemy", "filter": "unit" } }
+      ],
+      "actives": [
+        {
+          "id": "hook_grab", "label": "그랩(적 당기기)", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "free"],
+          "targets": [
+            { "step": 1, "role": "enemy", "filter": "line", "count": 1 },
+            { "step": 2, "role": "empty", "filter": "line", "count": 1 }
+          ],
+          "effect": { "type": "move" }, "destructive": false
+        },
+        {
+          "id": "direct_dismantle", "label": "직접해체", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "free"],
+          "targets": [{ "step": 1, "role": "ally", "filter": "meat", "count": 1 }],
+          "effect": { "type": "buff", "stat": "atk", "source": "sacrifice_hp" }, "destructive": true
+        }
+      ],
+      "keywords": ["도살", "해체", "그랩"]
+    }
+  }
+}

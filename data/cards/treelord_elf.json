@@ -10,7 +10,8 @@
       "defense": 0,
       "behavior": "mage",
       "building_type": "",
-      "effect_text": "씨앗 심기(8방 빈 칸)",
+      "effect_text": "액티브(행동): 인접 빈 칸 씨앗",
+      "rules_text": "시점(비용): 아군 턴(행동력 1, 턴당 1회)\n대상: 인접 8방 빈 칸 1곳\n효과: 씨앗 심기 — 해당 칸에 씨앗 나무 소환",
       "meta": {
         "priest_plant_seed": {
           "label": "씨앗 심기"
@@ -28,7 +29,8 @@
       "defense": 0,
       "behavior": "mage",
       "building_type": "",
-      "effect_text": "태양 펄스(4방 ±1)",
+      "effect_text": "액티브(행동): 4방 적 피해1/아군 회복1",
+      "rules_text": "시점(비용): 아군 턴(행동력 1, 턴당 1회)\n대상: 인접 4방 1칸 모든 카드\n효과: 태양 펄스 — 적은 마법 피해 1, 손상된 아군은 HP +1",
       "meta": {
         "priest_sun_pulse": {
           "damage": 1,
@@ -48,7 +50,8 @@
       "defense": 0,
       "behavior": "mage",
       "building_type": "",
-      "effect_text": "정령 소환(8방)",
+      "effect_text": "액티브(행동): 바람 정령 소환",
+      "rules_text": "시점(비용): 아군 턴(행동력 1, 턴당 1회)\n대상: 인접 8방 빈 칸 1곳\n효과: 정령 소환 — 해당 칸에 바람 정령 소환 (소환 턴 이동 불가)",
       "meta": {
         "priest_spirit_summon": {
           "label": "정령 소환"
@@ -66,7 +69,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "수용 · 턴시작 광선(행/열 ±1)",
+      "effect_text": "수용 · 턴 시작: 광선(적1/아군+1)",
+      "rules_text": "패시브: 상시 수용\n시점(비용): 아군 턴 시작(자동)\n대상: 지정한 행 또는 열 전체\n효과: 광선 — 적 피해 1, 손상된 아군 회복 1 (수용 시 각각 적용)",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
@@ -87,7 +91,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "수용 · 아군귀환 · 적귀환부여",
+      "effect_text": "수용 · 오라: 아군 귀환\n액티브(무료): 적 귀환 부여",
+      "rules_text": "패시브: 상시 수용 · 오라(모든 아군 유닛에게 귀환 부여)\n시점(비용): 아군 턴(무료, 턴당 1회)\n대상: 필드 적 카드 1장 (귀환 미보유)\n효과: 대상에게 귀환 부여",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
@@ -108,7 +113,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "수용 · 아군 이동기회+1 · 기동+1 부여",
+      "effect_text": "수용 · 오라: 이동기회+1\n액티브(무료): 아군 기동+1 부여",
+      "rules_text": "패시브: 상시 수용 · 오라(아군 유닛 이동기회 +1, 중첩 가능)\n시점(비용): 아군 턴(무료, 턴당 1회)\n대상: 아군 유닛 1장\n효과: 대상에게 이번 턴 기동 +1 부여",
       "meta": {
         "allows_unit_coexist": true,
         "coexist_mode": "housing",
@@ -130,7 +136,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "공간소환 · 행 전체 씨앗",
+      "effect_text": "적 없는 행 전체에 씨앗 소환",
+      "rules_text": "시점(비용): 아군 턴(무료)\n대상: 적 카드가 없는 행 1개\n효과: 해당 행의 모든 빈 칸에 씨앗 나무 소환",
       "meta": {
         "magic_type": "summon",
         "space_effect": "tree_row"
@@ -147,7 +154,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "적 지정(공존 동시) · 3턴간 매턴 마법피해 1",
+      "effect_text": "적 1장 지정 · 3턴 매턴 피해 1",
+      "rules_text": "시점(비용): 아군 턴(무료)\n대상: 필드 적 카드 1장 (수용 시 둘 다 적용)\n효과: 3턴 동안 매 턴 종료마다 마법 피해 1",
       "meta": {
         "magic_type": "normal",
         "spell_kind": "thunder_dot",
@@ -166,7 +174,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "모든 유닛 아군+1 · 적-1",
+      "effect_text": "전체 아군 유닛 HP+1 · 적 HP-1",
+      "rules_text": "시점(비용): 아군 턴(무료)\n대상: 필드 전체 유닛\n효과: 아군 유닛 HP +1, 적 유닛 HP -1",
       "meta": {
         "magic_type": "normal",
         "spell_kind": "solar_wind",
@@ -185,7 +194,8 @@
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
-      "effect_text": "영웅 · 턴시작 씨앗(행) · 움직여라(열 고목→엔트)",
+      "effect_text": "턴 시작: 행 빈 칸 씨앗\n액티브(행동): 고목을 엔트로",
+      "rules_text": "패시브: 영웅 · 매 턴 시작 시 자신이 있는 행의 빈 칸에 씨앗 나무 소환\n시점(비용): 아군 턴(행동력 1, 턴당 1회)\n대상: 지정한 열의 아군 고목\n효과: 움직여라 — 해당 고목들을 엔트로 소환 (현재 스탯 계승)",
       "meta": {
         "hero": true,
         "forest_seed_passive": true,

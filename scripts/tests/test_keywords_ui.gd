@@ -32,7 +32,9 @@ func _test_keywords_json_loaded() -> void:
 	var expected := ["도살", "해체", "그랩", "선로전환", "철거", "수용", "귀환", "기동", "방어기회", "논스톱", "포만감"]
 	for kw in expected:
 		_assert(kws.has(kw), "keywords.json must contain '%s'" % kw)
-		_assert(not CardDatabase.get_keyword_description(kw).is_empty(), "Keyword '%s' must have description" % kw)
+		var desc := CardDatabase.get_keyword_description(kw)
+		_assert(not desc.is_empty(), "Keyword '%s' must have description" % kw)
+		_assert(desc.length() <= 20, "Keyword '%s' description must be <= 20 chars (got %d: %s)" % [kw, desc.length(), desc])
 
 
 func _test_bbcode_highlighting_and_longest_match() -> void:
@@ -101,7 +103,10 @@ func _test_preview_panel_static_and_dynamic_keywords() -> void:
 	panel.show_card(plain, true)
 	_assert(panel._action_bar_panel.visible, "Action bar must be visible on board")
 	_assert(panel._action_bar_panel.get_index() < panel._stats_panel.get_index(), "Action bar must be directly above stats panel")
-	_assert(panel._action_bar_label.text.find("이동 기회: 1회") >= 0 and panel._action_bar_label.text.find("공격 기회: 1회") >= 0, "Action bar should show move and attack chances")
+	_assert(panel._action_bar_label.text.find("[🟢 이동 가능]") >= 0 and panel._action_bar_label.text.find("[🔴 공격 가능]") >= 0, "Action bar should show move and attack badges")
+	panel.show_card(plain, true, null, "", [], 0, false, false)
+	_assert(panel._action_bar_label.text.find("[이동 불가]") >= 0 and panel._action_bar_label.text.find("[공격 불가]") >= 0, "Action bar should show disabled badges when unavailable")
+	panel.show_card(plain, true)
 	_assert(panel._status_panel.visible, "Status panel should be visible on board with runtime statuses")
 	_assert(panel._keyword_panel.visible, "Keyword panel should be visible for runtime-granted keywords")
 	_assert(panel._keyword_label.text.find("• [b]귀환[/b]: ") >= 0, "Runtime return_for_owner should show • [b]귀환[/b]: ...")
@@ -159,7 +164,7 @@ func _test_preview_panel_layout_and_longest_cards_overflow() -> void:
 	var partner := CardDatabase.create_card_instance("elf_forest_priest", 30, 1)
 	partner.hp = 2
 
-	for cid in ["elf_entlord", "elf_forest_temple"]:
+	for cid in ["elf_entlord", "elf_forest_temple", "orc_hook_butcher"]:
 		var card := CardDatabase.create_card_instance(cid, 31, 1)
 		_assert(card != null, "%s should exist" % cid)
 		card.move_chances = 2
@@ -173,10 +178,12 @@ func _test_preview_panel_layout_and_longest_cards_overflow() -> void:
 		card.meta["thunder_dot_damage"] = 1
 		card.immobile_until_turn = 5
 
-		panel.show_card(card, true, partner, "housing", ["귀환", "방어기회", "기동"], 3)
+		var active_states: Array[Dictionary] = [{"card_id": card.card_id, "id": "test_act", "label": "테스트", "steps": 1, "enabled": true, "is_primary": true}]
+		panel.show_card(card, true, partner, "housing", ["귀환", "방어기회", "기동"], 3, true, true, active_states)
 		panel.size = Vector2(238, 432)
 
 		_assert(panel._action_bar_panel.visible, "%s action bar visible" % cid)
+		_assert(panel._active_label.text.find("클릭하여 발동") < 0, "%s active label must not contain redundant click prompt" % cid)
 		_assert(panel._stats_label.text.find("(+") >= 0 or panel._stats_label.text.find("(-") >= 0, "%s stats delta colorized" % cid)
 		_assert(panel._partner_panel.visible and panel._partner_label.text.find("※ 수용 중: %s (HP %d)" % [partner.name, partner.hp]) >= 0, "%s partner summary formatted" % cid)
 		_assert(panel._active_panel.visible and panel._passive_panel.visible, "%s has both active and passive panels" % cid)

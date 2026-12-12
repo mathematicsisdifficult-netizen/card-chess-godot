@@ -108,7 +108,7 @@ func _test_custom_deck_game_start() -> void:
 	]
 	var events := eng.start_new_game_with_decks(custom_p1, custom_p2, "slaughter_orc", "rail_dwarf")
 	_assert(not events.is_empty(), "start_new_game_with_decks emits events")
-	_assert(eng.hands[1].size() == 3 and eng.hands[2].size() == 3, "Both players start with 3 cards in hand")
+	_assert(eng.hands[1].size() == 3 and eng.hands[2].size() == 3, "Both first and second players start with 3 cards")
 	_assert(eng.get_player_total_deck_count(1) == 3, "P1 has 3 remaining cards in custom 6-card deck")
 	_assert(eng.get_player_total_deck_count(2) == 3, "P2 has 3 remaining cards in custom 6-card deck")
 	_assert(eng.hands[1][0].card_id == "orc_double_blade", "P1 initial unit matches custom deck card_id")

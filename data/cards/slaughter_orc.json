@@ -10,7 +10,8 @@
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
-      "effect_text": "전사 · 도살 · 처치시 공격+1(턴당1회)",
+      "effect_text": "도살\n처치 시 공격기회+1 (턴당 1회)",
+      "rules_text": "패시브: 도살 (적 유닛 전투 처치 시 그 칸에 고기 소환)\n반응: 전투 처치 시 공격기회 +1 (턴당 1회)",
       "meta": { "slaughter": true, "on_kill_gain_attack_chance": 1 },
       "art_path": "res://assets/cards/orc_double_blade.png",
       "collectible": true
@@ -24,7 +25,8 @@
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
-      "effect_text": "전사 · 기동(+2) · 도살",
+      "effect_text": "기동+2 · 도살",
+      "rules_text": "패시브: 기동 +2 (이동 시 이번 턴 ATK +2) · 도살 (적 유닛 전투 처치 시 고기 소환)",
       "meta": { "slaughter": true, "momentum": 2 },
       "art_path": "res://assets/cards/orc_rider.png",
       "collectible": true
@@ -38,7 +40,8 @@
       "defense": 0,
       "behavior": "archer",
       "building_type": "",
-      "effect_text": "궁수 · 그랩 · 도살",
+      "effect_text": "도살\n액티브(무료): 그랩",
+      "rules_text": "패시브: 도살 (적 유닛 전투 처치 시 그 칸에 고기 소환)\n시점(비용): 아군 턴(무료, 턴당 1회)\n대상/효과: 일직선상 적 1장 — 그랩(자신 앞 칸으로 끌어옴)",
       "meta": { "slaughter": true, "hook_grab": true },
       "art_path": "res://assets/cards/orc_hook_thrower.png",
       "collectible": true
@@ -52,7 +55,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 제물:해체(고기 현재HP만큼 ATK+)",
+      "effect_text": "액티브(고기 제물): 해체 (ATK+)",
+      "rules_text": "시점(비용): 아군 턴(무료)\n대상: 아군 고기 1장 (제물), 포만감 없는 아군 유닛 1장\n효과: 해체 — 대상 유닛 ATK 영구 증가(+고기 현재 HP) 및 포만감 부여",
       "meta": { "butcher_dismantle": { "stat": "atk", "label": "해체(ATK+)" } },
       "art_path": "res://assets/cards/orc_wolf_butcher.png",
       "collectible": true
@@ -66,7 +70,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 제물:해체(고기 현재HP만큼 최대HP+)",
+      "effect_text": "액티브(고기 제물): 해체 (HP+)",
+      "rules_text": "시점(비용): 아군 턴(무료)\n대상: 아군 고기 1장 (제물), 포만감 없는 아군 유닛 1장\n효과: 해체 — 대상 유닛 최대 HP 영구 증가(+고기 현재 HP) 및 포만감 부여",
       "meta": { "butcher_dismantle": { "stat": "max_hp", "label": "해체(최대HP+)" } },
       "art_path": "res://assets/cards/orc_pig_butcher.png",
       "collectible": true
@@ -80,7 +85,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "statue",
-      "effect_text": "석상 · 제물소환(아군사망→고기)",
+      "effect_text": "패시브: 아군 사망 시 고기 소환",
+      "rules_text": "패시브: 아군 유닛 파괴 시 그 칸에 고기 소환 (제물소환)",
       "meta": { "slaughter_on_ally_death": true },
       "art_path": "res://assets/cards/orc_orc_butcher.png",
       "collectible": true
@@ -94,7 +100,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "부상 적 유닛 파괴",
+      "effect_text": "손상된 적 유닛 1장 파괴",
+      "rules_text": "시점(비용): 아군 턴(무료)\n대상: 체력이 감소한 적 유닛 1장\n효과: 대상 유닛 즉시 파괴",
       "meta": { "magic_type": "normal", "spell_kind": "destroy_damaged_unit" },
       "art_path": "res://assets/cards/orc_gutting.png",
       "collectible": true
@@ -108,7 +115,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "제물(부상 적)→아군ATK",
+      "effect_text": "손상된 적 제물 → 아군 ATK+",
+      "rules_text": "시점(비용): 아군 턴(무료)\n대상: 손상된 적 유닛 1장 (제물), 아군 유닛 1장\n효과: 제물 파괴 후 아군 유닛 ATK에 대상 고유 HP만큼 영구 부여",
       "meta": { "magic_type": "normal", "spell_kind": "slaughter_grant", "two_step": true },
       "art_path": "res://assets/cards/orc_bone_and_flesh.png",
       "collectible": true
@@ -122,7 +130,8 @@
       "defense": 0,
       "behavior": "",
       "building_type": "",
-      "effect_text": "소환 · 덫(0/1 반격처치)",
+      "effect_text": "전투 파괴 시 공격자 동반 처치",
+      "rules_text": "시점(비용): 아군 턴(무료, 빈 칸 소환)\n효과: 전투로 파괴될 때 공격자를 함께 처치",
       "meta": {
         "magic_type": "summon",
         "summon_as": {
@@ -132,7 +141,8 @@
           "hp": 1,
           "defense": 0,
           "building_type": "statue",
-          "effect_text": "석상 · 전투파괴시 동반처치",
+          "effect_text": "전투 파괴 시 공격자 동반 처치",
+          "rules_text": "반응: 전투로 파괴될 때 공격자를 함께 처치",
           "trap_retaliation_kill": true,
           "art_path": "res://assets/cards/orc_trap.png"
         }
@@ -149,7 +159,8 @@
       "defense": 0,
       "behavior": "warrior",
       "building_type": "",
-      "effect_text": "영웅 · 직접해체 오라 · 도살 · 그랩",
+      "effect_text": "패시브: 도살 · 아군 직접 해체\n액티브(무료): 그랩",
+      "rules_text": "패시브: 영웅 · 도살 · 아군 유닛 직접 해체 가능\n시점(비용): 아군 턴(무료, 턴당 1회)\n대상/효과: 일직선상 적 1장 — 그랩(자신 앞 칸으로 끌어옴)",
       "meta": {
         "hero": true,
         "direct_dismantle_aura": true,

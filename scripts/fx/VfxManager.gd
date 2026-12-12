@@ -1088,13 +1088,19 @@ func _play_hook_pull(from_global: Vector2, target_origin: Vector2, dest_global: 
 	await get_tree().create_timer(_vfx_dur(0.17)).timeout
 
 	if sound_mgr != null:
-		sound_mgr.play_sfx("gear_winch", 0.03, 2.0)
+		sound_mgr.play_sfx("gear_winch" if is_execute else "grab_chain", 0.03, 2.0)
 
 	if target_token != null and is_instance_valid(target_token):
 		var offset := target_token.size * 0.5
 		var tw := target_token.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.tween_property(target_token, "global_position", dest_global - offset, _vfx_dur(0.38))
-	await get_tree().create_timer(_vfx_dur(0.39)).timeout
+	if is_execute:
+		await get_tree().create_timer(_vfx_dur(0.39)).timeout
+	else:
+		await get_tree().create_timer(_vfx_dur(0.34)).timeout
+		if sound_mgr != null:
+			sound_mgr.play_sfx("grab_latch", 0.03, 2.0)
+		await get_tree().create_timer(_vfx_dur(0.05)).timeout
 
 	if is_execute:
 		# 종료 시 붉은 물감 튀긴 잔상 + 푸슉!

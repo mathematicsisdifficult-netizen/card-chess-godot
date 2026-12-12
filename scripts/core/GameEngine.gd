@@ -878,7 +878,7 @@ func attack_piece(attacker_id: int, target_r: int, target_c: int) -> Array[GameE
 
 
 ## 피해 계산 (전투/효과 피해 + 전투 흡혈 + 사망 트리거)
-func _apply_damage(target: CardData, raw_amount: int, r: int, c: int, is_effect_damage: bool, attacker: CardData = null, allow_slaughter: bool = true, damage_source: String = "default") -> Array[GameEvent]:
+func _apply_damage(target: CardData, raw_amount: int, r: int, c: int, is_effect_damage: bool, attacker: CardData = null, allow_slaughter: bool = true, damage_source: String = "default", allow_counter: bool = true) -> Array[GameEvent]:
 	var events: Array[GameEvent] = []
 	var dmg: int = maxi(0, raw_amount)
 	var def_absorbed: int = 0
@@ -901,6 +901,20 @@ func _apply_damage(target: CardData, raw_amount: int, r: int, c: int, is_effect_
 		"is_effect_damage": is_effect_damage, "damage_source": damage_source, "r": r, "c": c,
 		"hp_after": target.hp, "def_after": target.defense,
 	}))
+
+	# 장갑 열차 패시브: 실제 피해(DEF 소모 또는 HP 감소)를 받을 때마다 공격자에게 반격한다.
+	# 턴당 횟수 제한 없이 발동하되, 반격 피해에서는 allow_counter=false로 재귀 호출해
+	# 상대의 반격이 연쇄되어 무한 루프에 빠지는 것을 막는다.
+	var actual_damage: int = def_absorbed + hp_lost
+	if allow_counter and actual_damage > 0 and attacker != null and attacker != target:
+		var counter_amount: int = maxi(0, int(target.meta.get("counter_damage", 0)))
+		if counter_amount > 0:
+			var attacker_pos := find_card_on_board(attacker.id)
+			if not attacker_pos.is_empty():
+				events.append_array(_apply_damage(
+					attacker, counter_amount, int(attacker_pos["r"]), int(attacker_pos["c"]),
+					false, target, false, "counter_damage", false
+				))
 
 	# 갈고리 도살자 패시브: 아군 유닛 전투 흡혈
 	if not is_effect_damage and hp_lost > 0 and attacker != null and attacker.category == CardData.Category.UNIT:
@@ -1128,6 +1142,12 @@ func _count_ally_cards_by_name(player: int, card_name: String) -> int:
 
 func get_active_specs(card_id: int) -> Array[Dictionary]:
 	return _targeting_rules().get_active_specs(self, card_id)
+
+
+## 사용 불가 카드까지 포함한 전체 액티브 목록 (읽기 전용 조회).
+## 정의의 condition/targets/effect/destructive + enabled/reason/cost_text를 반환한다.
+func get_all_active_specs(card_id: int) -> Array[Dictionary]:
+	return _targeting_rules().get_all_active_specs(self, card_id)
 
 
 func get_active_targets(card_id: int, active_id: String, step: int = 1) -> Array[Vector2i]:
@@ -1434,15 +1454,6 @@ func end_turn() -> Array[GameEvent]:
 			for card in get_cards_at(r, c):
 				if card.owner == current_player:
 					_grant_basic_actions(card)
-					var regen: int = int(card.meta.get("regen_hp_per_turn", 0))
-					if regen > 0 and card.hp < card.max_hp:
-						var before_hp := card.hp
-						card.hp = mini(card.max_hp, card.hp + regen)
-						var healed := card.hp - before_hp
-						if healed > 0:
-							events.append(GameEvent.make(GameEvent.Type.HEAL, {
-								"card": card, "amount": healed, "r": r, "c": c, "hp_after": card.hp,
-							}))
 					if card.meta.has("sun_temple_beam"):
 						pending_turn_start_beams.append(card.id)
 

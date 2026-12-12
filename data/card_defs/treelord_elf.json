@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "definitions": {
+    "elf_forest_priest": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "priest_plant_seed", "label": "씨앗 심기(나무)", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "full_action"],
+          "targets": [{ "step": 1, "role": "empty", "filter": "adjacent_8", "count": 1 }],
+          "effect": { "type": "summon", "spawn": "seed_tree" }, "destructive": false
+        }
+      ],
+      "keywords": []
+    },
+    "elf_sun_priest": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "priest_sun_pulse", "label": "태양 펄스(4방 ±1)", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "full_action"],
+          "targets": [{ "step": 0, "role": "line", "filter": "adjacent_4", "count": 4 }],
+          "effect": { "type": "damage_heal", "damage": 1, "heal": 1 }, "destructive": false
+        }
+      ],
+      "keywords": []
+    },
+    "elf_wind_priest": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "priest_spirit_summon", "label": "정령 소환(0/2)", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "full_action"],
+          "targets": [{ "step": 1, "role": "empty", "filter": "adjacent_8", "count": 1 }],
+          "effect": { "type": "summon", "spawn": "wind_spirit" }, "destructive": false
+        }
+      ],
+      "keywords": []
+    },
+    "elf_sun_temple": {
+      "passives": [
+        { "id": "housing", "condition": "always", "effect": { "type": "grant", "flag": "coexist", "role": "ally" } },
+        { "id": "sun_temple_beam", "condition": "turn_start", "effect": { "type": "damage_heal", "damage": 1, "heal": 1 } }
+      ],
+      "actives": [],
+      "keywords": ["수용"]
+    },
+    "elf_forest_temple": {
+      "passives": [
+        { "id": "housing", "condition": "always", "effect": { "type": "grant", "flag": "coexist", "role": "ally" } },
+        { "id": "forest_temple_return_aura", "condition": "always", "effect": { "type": "grant", "flag": "return", "role": "ally" } }
+      ],
+      "actives": [
+        {
+          "id": "temple_enemy_return_grant", "label": "귀환 부여(적)", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "free"],
+          "targets": [{ "step": 1, "role": "enemy", "filter": "no_return", "count": 1 }],
+          "effect": { "type": "grant", "flag": "return", "role": "enemy" }, "destructive": false
+        }
+      ],
+      "keywords": ["수용", "귀환"]
+    },
+    "elf_wind_temple": {
+      "passives": [
+        { "id": "housing", "condition": "always", "effect": { "type": "grant", "flag": "coexist", "role": "ally" } },
+        { "id": "wind_temple_move_aura", "condition": "always", "effect": { "type": "buff_action", "stat": "move_chances", "amount": 1, "role": "ally" } }
+      ],
+      "actives": [
+        {
+          "id": "temple_momentum_grant", "label": "기동+1 부여", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "free"],
+          "targets": [{ "step": 1, "role": "ally", "filter": "unit", "count": 1 }],
+          "effect": { "type": "buff_action", "stat": "move_chances", "amount": 1 }, "destructive": false
+        }
+      ],
+      "keywords": ["수용", "기동"]
+    },
+    "elf_greening": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "tree_row", "label": "녹지화", "source": "hand",
+          "condition": ["ally_turn", "free"],
+          "targets": [{ "step": 1, "role": "empty", "filter": "row_with_ally_no_enemy", "count": 1 }],
+          "effect": { "type": "summon", "spawn": "seed_tree", "scope": "row" }, "destructive": false
+        }
+      ],
+      "keywords": []
+    },
+    "elf_thunder": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "thunder_dot", "label": "천둥", "source": "hand",
+          "condition": ["ally_turn", "free"],
+          "targets": [{ "step": 1, "role": "enemy", "filter": "any", "count": 1 }],
+          "effect": { "type": "damage", "amount": 1, "duration_turn_ends": 3 }, "destructive": false
+        }
+      ],
+      "keywords": []
+    },
+    "elf_solar_wind": {
+      "passives": [],
+      "actives": [
+        {
+          "id": "solar_wind", "label": "태양풍", "source": "hand",
+          "condition": ["ally_turn", "free"],
+          "targets": [{ "step": 1, "role": "unit", "filter": "all", "count": 0 }],
+          "effect": { "type": "damage_heal", "damage": 1, "heal": 1, "scope": "all_units" }, "destructive": false
+        }
+      ],
+      "keywords": []
+    },
+    "elf_entlord": {
+      "passives": [
+        { "id": "hero", "condition": "always", "effect": { "type": "aura", "scope": "self" } },
+        { "id": "forest_seed_passive", "condition": "turn_start", "effect": { "type": "summon", "spawn": "seed_tree", "scope": "row" } }
+      ],
+      "actives": [
+        {
+          "id": "entwine_column", "label": "움직여라", "source": "board",
+          "condition": ["ally_turn", "once_per_turn", "full_action"],
+          "targets": [{ "step": 1, "role": "ally", "filter": "ancient_tree_line", "count": 1 }],
+          "effect": { "type": "convert", "spawn": "ent" }, "destructive": false
+        }
+      ],
+      "keywords": []
+    }
+  }
+}

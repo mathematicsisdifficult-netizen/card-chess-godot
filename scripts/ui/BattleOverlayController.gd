@@ -37,6 +37,8 @@ var _grave_modal: ColorRect
 var _result_modal: ColorRect
 var _result_title: Label
 var _result_stats: Label
+var _result_retry_btn: Button
+var _result_race_btn: Button
 var _warn_modal: ColorRect
 var _warn_label: Label
 var _reckoning_confirm_modal: ColorRect
@@ -169,9 +171,7 @@ func show_hero_cutin(hero_card: CardData, dur_scale: float = 1.0) -> void:
 	_hero_cutin_subtitle.add_theme_color_override("font_color", accent.lightened(0.22))
 	_hero_cutin_title.text = "★ %s ★" % hero_card.name
 	_hero_cutin_title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.78))
-	_hero_cutin_effect.text = "%s   (ATK %d / HP %d / DEF %d)" % [
-		hero_card.effect_text, hero_card.atk, hero_card.hp, hero_card.defense
-	]
+	_hero_cutin_effect.text = hero_card.rules_text if not hero_card.rules_text.is_empty() else hero_card.effect_text
 
 	var aura_sb := _hero_cutin_aura.get_theme_stylebox("panel") as StyleBoxFlat
 	if aura_sb != null:
@@ -225,17 +225,23 @@ func open_graveyard_selection(
 		_grave_modal.open_for_selection(engine, player, title_text, filter_fn, on_selected, on_cancelled)
 
 
-func show_result_modal(w: int, reason: String, engine: GameEngine, is_local_2p: bool = false) -> void:
+func show_result_modal(w: int, reason: String, engine: GameEngine, is_local_2p: bool = false, viewer_player: int = 1) -> void:
 	if is_local_2p:
 		_result_title.text = "무승부!" if w == -1 else ("플레이어 1 승리!" if w == 1 else "플레이어 2 승리!")
 	else:
-		_result_title.text = "무승부!" if w == -1 else ("승리!" if w == 1 else "패배...")
+		_result_title.text = "무승부!" if w == -1 else ("승리!" if w == viewer_player else "패배...")
 	var reason_txt := "점령 승리"
 	match reason:
 		"capture": reason_txt = "점령 승리"
 		"forced_reckoning": reason_txt = "계가 무승부" if w == -1 else "계가 승리"
 		"deck_exhausted": reason_txt = "계가 무승부 (덱 소진)" if w == -1 else "계가 승리 (덱 소진)"
 		"surrender": reason_txt = "항복"
+		"opponent_disconnected": reason_txt = "상대 탈주 / 연결 끊김 (부전승)"
+	var is_disconnect := (reason == "opponent_disconnected")
+	if _result_retry_btn != null:
+		_result_retry_btn.visible = not is_disconnect
+	if _result_race_btn != null:
+		_result_race_btn.visible = not is_disconnect
 	var scores := engine.get_capture_scores()
 	_result_stats.text = "종료 사유: %s\n총 진행 턴: %d턴\n최종 점령: P1 %d칸  vs  P2 %d칸" % [
 		reason_txt, engine.turn_number, scores[1], scores[2]
@@ -616,25 +622,25 @@ func _build_stage7_overlays() -> void:
 	r_btns.add_theme_constant_override("separation", 10)
 	r_vbox.add_child(r_btns)
 
-	var r_retry := Button.new()
-	r_retry.text = "바로 재대전"
-	r_retry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r_retry.custom_minimum_size = Vector2(0, 44)
-	r_retry.pressed.connect(func() -> void:
+	_result_retry_btn = Button.new()
+	_result_retry_btn.text = "바로 재대전"
+	_result_retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_result_retry_btn.custom_minimum_size = Vector2(0, 44)
+	_result_retry_btn.pressed.connect(func() -> void:
 		_result_modal.visible = false
 		retry_requested.emit()
 	)
-	r_btns.add_child(r_retry)
+	r_btns.add_child(_result_retry_btn)
 
-	var r_race := Button.new()
-	r_race.text = "종족 변경"
-	r_race.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r_race.custom_minimum_size = Vector2(0, 44)
-	r_race.pressed.connect(func() -> void:
+	_result_race_btn = Button.new()
+	_result_race_btn.text = "종족 변경"
+	_result_race_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_result_race_btn.custom_minimum_size = Vector2(0, 44)
+	_result_race_btn.pressed.connect(func() -> void:
 		_result_modal.visible = false
 		change_race_requested.emit()
 	)
-	r_btns.add_child(r_race)
+	r_btns.add_child(_result_race_btn)
 
 	var r_lobby := Button.new()
 	r_lobby.text = "로비로"

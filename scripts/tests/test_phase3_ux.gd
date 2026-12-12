@@ -28,6 +28,7 @@ func _initialize() -> void:
 	_test_retry_and_multistep_chaining()
 	_test_strategy_tutorials()
 	_test_ui_scripts_load()
+	await _test_board_token_art_after_placement()
 
 	print("Phase 3 UX/Modes/Tutorial Test Summary: %d passed, %d failed" % [passed, failed])
 	quit(0 if failed == 0 else 1)
@@ -574,3 +575,20 @@ func _test_ui_scripts_load() -> void:
 			max_child_min_y = maxf(max_child_min_y, (ch as Control).get_combined_minimum_size().y)
 	_assert(max_child_min_y > 100.0 and max_child_min_y <= 720.0, "MainMenu layout fits within 720p viewport height (min_y=%.1f)" % max_child_min_y)
 	mm.queue_free()
+
+
+func _test_board_token_art_after_placement() -> void:
+	var db := load("res://scripts/core/CardDatabase.gd") as GDScript
+	db.reload()
+	var card: CardData = db.create_card_instance("dwarf_armored_train", 9701, 1)
+	var tok := BoardToken.new()
+	tok.viewer_player = 2
+	tok.setup(card, Vector2i(2, 1))
+	root.add_child(tok)
+	await process_frame
+	tok.refresh(true, false, 1, -1, 1)
+	var portrait := tok.get("_portrait_tex") as TextureRect
+	_assert(tok.viewer_player == 2, "BoardToken accepts viewer_player from BattleScene")
+	_assert(card.art_path != "" and ResourceLoader.exists(card.art_path), "Placed card keeps a valid art path")
+	_assert(portrait != null and portrait.visible and portrait.texture != null, "Board token shows card art after placement")
+	tok.queue_free()

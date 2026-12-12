@@ -2,9 +2,20 @@ class_name BoardTile
 extends Panel
 
 ## 4x4 전장 보드의 개별 타일.
-## 진영 점령 색상, 이동/소환/공격 하이라이트, 타일 위 기물 위치를 제공한다.
+## 용도별 하이라이트를 _draw()로 직접 그린다(이모지/외부 에셋 없음, 상시 redraw 없음).
+## 색뿐 아니라 형태(도트/고스트/조준선/십자/링/빗금)도 달라 720p에서도 구분된다.
 
-enum Highlight { NONE, PLAY_OR_MOVE, ATTACK }
+enum Highlight {
+	NONE,
+	MOVE,       # 이동: 도트 3개
+	SUMMON,     # 소환/배치: 고스트 실루엣
+	ATTACK,     # 공격/피해: 빨간 조준선
+	HEAL_BUFF,  # 회복/버프: 초록 십자 + 잎
+	ALLY_RING,  # 아군 대상: 파랑 링
+	ENEMY_RING, # 적 대상: 빨강 링
+	RANGE_ONLY, # 사거리만: 얇은 대각 빗금
+	PLAY_OR_MOVE = 1, # 레거시 호환 별칭. 신규 코드에서는 사용하지 않는다.
+}
 
 signal tile_pressed(grid_pos: Vector2i)
 signal tile_hovered(grid_pos: Vector2i, is_hovering: bool)
@@ -16,15 +27,20 @@ var highlight: Highlight = Highlight.NONE
 
 var _pattern_draw: Control
 var _coord_label: Label
-var _highlight_overlay: Panel
+var _highlight_draw: Control
 var _range_draw: Control
 var _show_attack_range: bool = false
 var _range_is_preview_only: bool = false
 var _coord_visible: bool = true
+var _role_ring: String = "" # "", "ally", "enemy"
+var _role_step: int = 0
+var _source_marker: bool = false
+var _hover_emphasis: bool = false
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(114, 108)
+	# BoardToken.TOKEN_SIZE(92x100)보다 작지 않게: 토큰이 타일을 가리지 않도록 보장
+	custom_minimum_size = Vector2(96, 104)
 	mouse_filter = Control.MOUSE_FILTER_PASS
 
 
@@ -51,11 +67,11 @@ func _ready() -> void:
 	_coord_label.visible = _coord_visible
 	add_child(_coord_label)
 
-	_highlight_overlay = Panel.new()
-	_highlight_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_highlight_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_highlight_overlay.visible = false
-	add_child(_highlight_overlay)
+	_highlight_draw = Control.new()
+	_highlight_draw.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_highlight_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_highlight_draw.draw.connect(_draw_highlights)
+	add_child(_highlight_draw)
 
 	_range_draw = Control.new()
 	_range_draw.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -97,31 +113,41 @@ func set_zone_race(p_race: String) -> void:
 
 
 func set_highlight(h: Highlight) -> void:
+	if highlight == h:
+		return
 	highlight = h
-	if _highlight_overlay == null:
-		return
-	if h == Highlight.NONE:
-		_highlight_overlay.visible = false
-		if _range_draw != null:
-			_range_draw.queue_redraw()
-		return
+	if _highlight_draw != null:
+		_highlight_draw.queue_redraw()
 
-	_highlight_overlay.visible = true
-	var sb := StyleBoxFlat.new()
-	sb.set_corner_radius_all(8)
-	sb.set_border_width_all(3)
-	if h == Highlight.PLAY_OR_MOVE:
-		sb.bg_color = Color(0.18, 0.88, 0.42, 0.22)
-		sb.border_color = Color(0.28, 0.96, 0.50, 0.95)
-	else:
-		sb.bg_color = Color(0.95, 0.22, 0.22, 0.30)
-		sb.border_color = Color(1.0, 0.34, 0.30, 0.98)
-	_highlight_overlay.add_theme_stylebox_override("panel", sb)
-	if _range_draw != null:
-		_range_draw.queue_redraw()
+
+func set_role_ring(role: String, step: int = 0) -> void:
+	if _role_ring == role and _role_step == step:
+		return
+	_role_ring = role
+	_role_step = step
+	if _highlight_draw != null:
+		_highlight_draw.queue_redraw()
+
+
+func set_source_marker(active: bool) -> void:
+	if _source_marker == active:
+		return
+	_source_marker = active
+	if _highlight_draw != null:
+		_highlight_draw.queue_redraw()
+
+
+func set_hover_emphasis(active: bool) -> void:
+	if _hover_emphasis == active:
+		return
+	_hover_emphasis = active
+	if _highlight_draw != null:
+		_highlight_draw.queue_redraw()
 
 
 func set_attack_range_preview(show: bool, is_preview_only: bool = false) -> void:
+	if _show_attack_range == show and _range_is_preview_only == is_preview_only:
+		return
 	_show_attack_range = show
 	_range_is_preview_only = is_preview_only
 	if _range_draw != null:
@@ -133,29 +159,128 @@ func _draw_attack_range() -> void:
 		return
 	var w := _range_draw.size.x
 	var h := _range_draw.size.y
-	var col := Color(1.0, 0.66, 0.24, 0.72) if _range_is_preview_only else Color(1.0, 0.36, 0.30, 0.88)
-	var m := 6.0
-	var cl := 16.0 # 코너 조준선 길이
+	if w < 20.0 or h < 20.0:
+		return
+	var col := Color(1.0, 0.70, 0.26, 0.62) if _range_is_preview_only else Color(1.0, 0.36, 0.30, 0.72)
+	var m := 8.0
+	var inner := Rect2(m, m, w - m * 2.0, h - m * 2.0)
+	# 사거리 전용 표시: 얇은 대각 빗금. 이동 도트·공격 십자와 형태가 겹치지 않는다.
+	var gap := 11.0
+	var x := inner.position.x - inner.size.y
+	while x < inner.end.x:
+		var a := Vector2(maxf(x, inner.position.x), inner.position.y)
+		var b := Vector2(minf(x + inner.size.y, inner.end.x), inner.end.y)
+		if (b - a).length() > 2.0:
+			_range_draw.draw_line(a, b, col, 1.0)
+		x += gap
 
-	# 이동과 겹치지 않는 순수 사거리 빈 칸에는 얇은 테두리 + 중앙 소형 십자 조준점 추가
-	if highlight == Highlight.NONE:
-		var fill := Color(col.r, col.g, col.b, 0.10 if _range_is_preview_only else 0.14)
-		_range_draw.draw_rect(Rect2(m, m, w - m * 2.0, h - m * 2.0), fill, true)
-		_range_draw.draw_rect(Rect2(m, m, w - m * 2.0, h - m * 2.0), Color(col.r, col.g, col.b, 0.55), false, 1.5)
-		var c := Vector2(w * 0.5, h * 0.5)
-		_range_draw.draw_line(c + Vector2(-7, 0), c + Vector2(7, 0), col, 2.0)
-		_range_draw.draw_line(c + Vector2(0, -7), c + Vector2(0, 7), col, 2.0)
 
-	# 4개 모서리 조준선 (초록 이동 칸과 겹쳐도 선명하게 구분!)
-	var lw := 3.0
-	_range_draw.draw_line(Vector2(m, m), Vector2(m + cl, m), col, lw)
-	_range_draw.draw_line(Vector2(m, m), Vector2(m, m + cl), col, lw)
-	_range_draw.draw_line(Vector2(w - m, m), Vector2(w - m - cl, m), col, lw)
-	_range_draw.draw_line(Vector2(w - m, m), Vector2(w - m, m + cl), col, lw)
-	_range_draw.draw_line(Vector2(m, h - m), Vector2(m + cl, h - m), col, lw)
-	_range_draw.draw_line(Vector2(m, h - m), Vector2(m, h - m - cl), col, lw)
-	_range_draw.draw_line(Vector2(w - m, h - m), Vector2(w - m - cl, h - m), col, lw)
-	_range_draw.draw_line(Vector2(w - m, h - m), Vector2(w - m, h - m - cl), col, lw)
+func _draw_ring(d: Control, c: Vector2, radius: float, col: Color, width: float) -> void:
+	d.draw_arc(c, radius, 0.0, TAU, 28, Color(col.r, col.g, col.b, col.a * 0.35), width + 3.0)
+	d.draw_arc(c, radius, 0.0, TAU, 28, col, width)
+
+
+func _draw_number_badge(d: Control, pos: Vector2, num: int, col: Color) -> void:
+	d.draw_circle(pos + Vector2(0, 1), 9.0, Color(0.02, 0.02, 0.03, 0.92))
+	d.draw_circle(pos, 8.4, col)
+	d.draw_arc(pos, 8.4, 0.0, TAU, 16, Color(1.0, 1.0, 1.0, 0.88), 1.2)
+	if num <= 0:
+		return
+	var font := ThemeDB.fallback_font
+	if font == null:
+		return
+	var s := str(num)
+	var tw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	d.draw_string(font, pos + Vector2(-tw * 0.5, 4.5), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.04, 0.04, 0.05, 1.0))
+
+
+func _draw_highlights() -> void:
+	if _highlight_draw == null:
+		return
+	var w := _highlight_draw.size.x
+	var h := _highlight_draw.size.y
+	if w < 20.0 or h < 20.0:
+		return
+	var d := _highlight_draw
+	var c := Vector2(w * 0.5, h * 0.5)
+	var radius := minf(w, h) * 0.29
+
+	match highlight:
+		Highlight.MOVE:
+			var dot := Color(0.26, 0.86, 0.94, 0.96)
+			for dx in [-15.0, 0.0, 15.0]:
+				d.draw_circle(c + Vector2(dx, 0), 4.6, Color(0.02, 0.09, 0.12, 0.85))
+				d.draw_circle(c + Vector2(dx, 0), 3.4, dot)
+				d.draw_circle(c + Vector2(dx - 1.0, -1.0), 1.1, Color(0.86, 1.0, 1.0, 0.95))
+		Highlight.SUMMON:
+			var ghost := Color(0.78, 0.68, 1.0, 0.96)
+			d.draw_arc(c + Vector2(0, -4), 10.0, PI, TAU, 18, ghost, 3.0)
+			d.draw_line(c + Vector2(-10, -4), c + Vector2(-10, 9), ghost, 3.0)
+			d.draw_line(c + Vector2(10, -4), c + Vector2(10, 9), ghost, 3.0)
+			for i in 3:
+				d.draw_arc(Vector2(c.x - 5.0 + float(i) * 10.0, c.y + 9.0), 5.0, 0.0, PI, 8, ghost, 2.4)
+			d.draw_circle(c + Vector2(-3.4, -5), 1.7, Color(0.09, 0.05, 0.18, 0.96))
+			d.draw_circle(c + Vector2(3.4, -5), 1.7, Color(0.09, 0.05, 0.18, 0.96))
+		Highlight.ATTACK:
+			var red := Color(1.0, 0.30, 0.26, 0.98)
+			_draw_ring(d, c, radius, red, 2.8)
+			d.draw_line(c + Vector2(-radius - 9, 0), c + Vector2(-radius + 5, 0), red, 2.6)
+			d.draw_line(c + Vector2(radius - 5, 0), c + Vector2(radius + 9, 0), red, 2.6)
+			d.draw_line(c + Vector2(0, -radius - 9), c + Vector2(0, -radius + 5), red, 2.6)
+			d.draw_line(c + Vector2(0, radius - 5), c + Vector2(0, radius + 9), red, 2.6)
+			d.draw_circle(c, 2.6, red)
+		Highlight.HEAL_BUFF:
+			# 아군 지정 = 초록 조준선. 적 조준선과 같은 두께/형태, 색만 다르다.
+			var green := Color(0.36, 0.96, 0.54, 0.97)
+			var dark := Color(0.02, 0.10, 0.04, 0.92)
+			_draw_ring(d, c, radius, dark, 5.4)
+			_draw_ring(d, c, radius, green, 2.8)
+			d.draw_line(c + Vector2(-radius - 9, 0), c + Vector2(-radius + 5, 0), dark, 5.4)
+			d.draw_line(c + Vector2(-radius - 9, 0), c + Vector2(-radius + 5, 0), green, 2.6)
+			d.draw_line(c + Vector2(radius - 5, 0), c + Vector2(radius + 9, 0), dark, 5.4)
+			d.draw_line(c + Vector2(radius - 5, 0), c + Vector2(radius + 9, 0), green, 2.6)
+			d.draw_line(c + Vector2(0, -radius - 9), c + Vector2(0, -radius + 5), dark, 5.4)
+			d.draw_line(c + Vector2(0, -radius - 9), c + Vector2(0, -radius + 5), green, 2.6)
+			d.draw_line(c + Vector2(0, radius - 5), c + Vector2(0, radius + 9), dark, 5.4)
+			d.draw_line(c + Vector2(0, radius - 5), c + Vector2(0, radius + 9), green, 2.6)
+			d.draw_circle(c + Vector2(0, 1), 3.6, dark)
+			d.draw_circle(c, 2.6, green)
+		Highlight.ALLY_RING:
+			_draw_ring(d, c, radius, Color(0.32, 0.70, 1.0, 0.98), 4.0)
+		Highlight.ENEMY_RING:
+			_draw_ring(d, c, radius, Color(1.0, 0.36, 0.32, 0.98), 4.0)
+		Highlight.RANGE_ONLY:
+			var hatch := Color(1.0, 0.52, 0.32, 0.55)
+			for x in [-18.0, -8.0, 2.0, 12.0, 22.0]:
+				d.draw_line(c + Vector2(x, -14), c + Vector2(x + 14, 14), hatch, 1.2)
+		_:
+			pass
+
+	if _role_ring != "":
+		var rc := Color(0.32, 0.70, 1.0, 0.98) if _role_ring == "ally" else Color(1.0, 0.36, 0.32, 0.98)
+		_draw_ring(d, c, minf(w, h) * 0.40, rc, 4.0)
+		if _role_step > 0:
+			_draw_number_badge(d, c + Vector2(w * 0.34, -h * 0.32), _role_step, rc)
+
+	if _source_marker:
+		var gold := Color(1.0, 0.86, 0.34, 0.98)
+		var m := 5.0
+		var seg := 17.0
+		d.draw_polyline(PackedVector2Array([
+			Vector2(m, m + seg), Vector2(m, m), Vector2(m + seg, m),
+		]), gold, 3.0)
+		d.draw_polyline(PackedVector2Array([
+			Vector2(w - m - seg, m), Vector2(w - m, m), Vector2(w - m, m + seg),
+		]), gold, 3.0)
+		d.draw_polyline(PackedVector2Array([
+			Vector2(m, h - m - seg), Vector2(m, h - m), Vector2(m + seg, h - m),
+		]), gold, 3.0)
+		d.draw_polyline(PackedVector2Array([
+			Vector2(w - m - seg, h - m), Vector2(w - m, h - m), Vector2(w - m, h - m - seg),
+		]), gold, 3.0)
+
+	if _hover_emphasis and highlight != Highlight.NONE:
+		d.draw_rect(Rect2(4, 4, w - 8, h - 8), Color(1.0, 0.98, 0.82, 0.72), false, 2.5)
 
 
 func _draw_race_pattern() -> void:

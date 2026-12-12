@@ -8,6 +8,7 @@ extends RefCounted
 
 const RACES_PATH := "res://data/races.json"
 const CARDS_DIR := "res://data/cards"
+const KEYWORDS_PATH := "res://data/keywords.json"
 const MAX_COPIES_PER_CARD := 2
 const MIN_DECK_SIZE := 6
 const MAX_DECK_SIZE := 30
@@ -18,6 +19,8 @@ static var _races: Dictionary = {}        # { race_id: Dictionary }
 static var _race_themes: Dictionary = {}  # { race_id: Dictionary(Color) }
 static var _templates: Dictionary = {}    # { card_id: CardData }
 static var _cards_by_race: Dictionary = {} # { race_id: Array[CardData] }
+static var _keywords: Dictionary = {}     # { keyword: description }
+static var _keywords_sorted: Array[String] = [] # 길이 내림차순 정렬된 키워드 목록
 
 
 static func ensure_loaded() -> void:
@@ -32,7 +35,11 @@ static func reload() -> void:
 	_race_themes.clear()
 	_templates.clear()
 	_cards_by_race.clear()
+	_keywords.clear()
+	_keywords_sorted.clear()
 	_loaded = true
+
+	_load_keywords_file()
 
 	var races_json: Variant = _read_json_file(RACES_PATH)
 	if typeof(races_json) != TYPE_DICTIONARY:
@@ -51,6 +58,27 @@ static func reload() -> void:
 		_race_themes[rid] = _parse_theme(r_entry.get("theme", {}))
 		_cards_by_race[rid] = []
 		_load_race_cards_file(rid)
+
+
+static func _load_keywords_file() -> void:
+	var data: Variant = _read_json_file(KEYWORDS_PATH)
+	if typeof(data) != TYPE_DICTIONARY:
+		push_warning("[CardDatabase] Failed to load keywords file: %s" % KEYWORDS_PATH)
+		return
+	var raw_map: Variant = data.get("keywords", data)
+	if typeof(raw_map) != TYPE_DICTIONARY:
+		return
+	for raw_k in raw_map.keys():
+		var kw := str(raw_k).strip_edges()
+		if kw.is_empty():
+			continue
+		_keywords[kw] = str(raw_map[raw_k])
+		_keywords_sorted.append(kw)
+	_keywords_sorted.sort_custom(func(a: String, b: String) -> bool:
+		if a.length() != b.length():
+			return a.length() > b.length()
+		return a < b
+	)
 
 
 static func _load_race_cards_file(race_id: String) -> void:
@@ -121,7 +149,8 @@ static func _build_template_from_dict(entry: Dictionary, fallback_race: String) 
 		str(entry.get("building_type", "")),
 		str(entry.get("effect_text", "")),
 		meta_dict,
-		str(entry.get("art_path", ""))
+		str(entry.get("art_path", "")),
+		str(entry.get("rules_text", entry.get("effect_text", "")))
 	)
 	tmpl.card_id = str(entry.get("card_id", ""))
 	tmpl.collectible = bool(entry.get("collectible", true))
@@ -260,7 +289,15 @@ static func validate_deck(card_ids: Array, race_id: String = "") -> Dictionary:
 	return {"ok": errors.is_empty(), "errors": errors}
 
 
-static func build_decks_from_card_ids(card_ids: Array, owner_id: int, next_id_ref: Array) -> Dictionary:
+static func get_shuffled_deck_ids(race_id: String) -> Array[String]:
+	var ids: Array[String] = []
+	for raw_id in get_default_deck_ids(race_id):
+		ids.append(str(raw_id))
+	ids.shuffle()
+	return ids
+
+
+static func build_decks_from_card_ids(card_ids: Array, owner_id: int, next_id_ref: Array, shuffle_decks: bool = true) -> Dictionary:
 	ensure_loaded()
 	var result := {
 		CardData.Category.UNIT: [],
@@ -275,7 +312,120 @@ static func build_decks_from_card_ids(card_ids: Array, owner_id: int, next_id_re
 			continue
 		result[inst.category].append(inst)
 
-	for cat in result.keys():
-		result[cat].shuffle()
+	if shuffle_decks:
+		for cat in result.keys():
+			result[cat].shuffle()
 
 	return result
+
+
+# ============================================================
+# 키워드 사전 & BBCode 하이라이트 API (data/keywords.json 기반)
+# ============================================================
+
+static func get_keywords() -> Dictionary:
+	ensure_loaded()
+	return _keywords.duplicate()
+
+
+static func get_sorted_keyword_names() -> Array[String]:
+	ensure_loaded()
+	return _keywords_sorted.duplicate()
+
+
+static func get_keyword_description(keyword: String) -> String:
+	ensure_loaded()
+	return str(_keywords.get(keyword, ""))
+
+
+## 본문 텍스트에만 data/keywords.json 키워드를 길이 내림차순 단일 패스로 BBCode 강조 적용
+static func highlight_keywords_bbcode(text: String) -> String:
+	ensure_loaded()
+	if text.is_empty() or _keywords_sorted.is_empty():
+		return text
+	var out := ""
+	var idx := 0
+	var n := text.length()
+	while idx < n:
+		var matched := ""
+		for kw in _keywords_sorted:
+			var kw_len := kw.length()
+			if idx + kw_len <= n and text.substr(idx, kw_len) == kw:
+				matched = kw
+				break
+		if not matched.is_empty():
+			out += "[b][u]%s[/u][/b]" % matched
+			idx += matched.length()
+		else:
+			out += text.substr(idx, 1)
+			idx += 1
+	return out
+
+
+## 텍스트 목록과 동적 키워드 목록에서 data/keywords.json 등록 키워드만 추출 (긴 키워드 우선, 중복 제거)
+static func extract_keywords_from_texts(texts: Array[String], extra_keywords: Array[String] = []) -> Array[String]:
+	ensure_loaded()
+	var found: Dictionary = {}
+	var result: Array[String] = []
+	for raw_text in texts:
+		if raw_text.is_empty():
+			continue
+		var idx := 0
+		var n := raw_text.length()
+		while idx < n:
+			var matched := ""
+			for kw in _keywords_sorted:
+				var kw_len := kw.length()
+				if idx + kw_len <= n and raw_text.substr(idx, kw_len) == kw:
+					matched = kw
+					break
+			if not matched.is_empty():
+				if not found.has(matched):
+					found[matched] = true
+					result.append(matched)
+				idx += matched.length()
+			else:
+				idx += 1
+	for raw_kw in extra_keywords:
+		var kw := str(raw_kw).strip_edges()
+		if _keywords.has(kw) and not found.has(kw):
+			found[kw] = true
+			result.append(kw)
+	return result
+
+
+## 카드의 본문(effect_text, rules_text) + 런타임 상태/메타에서 키워드 자동 추출 (카드 제목 name 제외)
+static func extract_card_keywords(card: CardData, extra_keywords: Array[String] = []) -> Array[String]:
+	ensure_loaded()
+	if card == null:
+		return []
+	var texts: Array[String] = [card.effect_text, card.rules_text]
+	var runtime_kws: Array[String] = []
+	for kw in card.keywords:
+		runtime_kws.append(str(kw))
+	# 런타임 동적 상태 / 메타 기반 키워드 수집
+	if bool(card.meta.get("slaughter", false)):
+		runtime_kws.append("도살")
+	if card.meta.has("butcher_dismantle") or bool(card.meta.get("direct_dismantle_aura", false)):
+		runtime_kws.append("해체")
+	if bool(card.meta.get("hook_grab", false)):
+		runtime_kws.append("그랩")
+	if bool(card.meta.get("switch_track", false)):
+		runtime_kws.append("선로전환")
+	if int(card.meta.get("demolition", 0)) > 0:
+		runtime_kws.append("철거")
+	if card.allows_unit_coexist():
+		runtime_kws.append("수용")
+	if bool(card.meta.get("return", false)) or int(card.meta.get("return_for_owner", 0)) > 0 or bool(card.meta.get("return_on_kill", false)):
+		runtime_kws.append("귀환")
+	if int(card.meta.get("momentum", 0)) > 0 or int(card.meta.get("momentum_bonus", 0)) > 0 or card.temp_atk > 0:
+		runtime_kws.append("기동")
+	if card.defense > 0 or card.maintenance_def_bonus > 0:
+		runtime_kws.append("방어기회")
+	if bool(card.meta.get("nonstop_ram", false)):
+		runtime_kws.append("논스톱")
+	if card.satiety_atk > 0 or card.satiety_hp > 0:
+		runtime_kws.append("포만감")
+	for ex in extra_keywords:
+		runtime_kws.append(str(ex))
+	return extract_keywords_from_texts(texts, runtime_kws)
